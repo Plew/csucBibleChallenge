@@ -1,7 +1,7 @@
 # Development Dockerfile for the Rails application
 # Use this for local development on any machine without installing dependencies
 
-ARG RUBY_VERSION=3.2.3
+ARG RUBY_VERSION=3.4.13
 FROM docker.io/library/ruby:$RUBY_VERSION-slim
 
 # Install system dependencies
@@ -46,6 +46,11 @@ ENV RAILS_ENV=development \
 RUN gem install foreman
 
 # Copy dependency files first for better caching
+# The locked openssl and psych gems build native extensions on Ruby 3.4.
+RUN apt-get update -qq && \
+    apt-get install --no-install-recommends -y libssl-dev libyaml-dev && \
+    rm -rf /var/lib/apt/lists /var/cache/apt/archives
+
 COPY Gemfile Gemfile.lock ./
 COPY package.json yarn.lock* ./
 

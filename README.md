@@ -32,7 +32,7 @@ The app will be available at `http://localhost:3000`
 ## Requirements
 
 ### Native Development
-- Ruby 3.x
+- Ruby 3.4.13 (see `.ruby-version`)
 - Node.js and npm
 - SQLite3
 
