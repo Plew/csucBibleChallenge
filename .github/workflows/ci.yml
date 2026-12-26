@@ -6,9 +6,10 @@ on:
     branches: ["**"]
     tags: ["v*"]
 
+# Pin the runner: Ruby 3.2.3 is unavailable on ubuntu-26.04 (ubuntu-latest).
 jobs:
   scan_ruby:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code
@@ -24,7 +25,7 @@ jobs:
         run: bin/brakeman --no-pager --no-exit-on-warn
 
   scan_js:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout code
@@ -40,7 +41,7 @@ jobs:
         run: bin/importmap audit
 
   lint:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -55,7 +56,7 @@ jobs:
         run: bin/rubocop -f github
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     # services:
     #  redis:
@@ -109,7 +110,7 @@ jobs:
           if-no-files-found: ignore
 
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Production ships only when a version tag (v*) is pushed and CI passes.
     # Pushing to main runs CI but does NOT deploy — main is a preview/integration branch.
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
