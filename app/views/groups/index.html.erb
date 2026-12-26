@@ -11,7 +11,11 @@
     <%= render 'groups_list', groups: @groups %>
   <% end %>
   
-  <% unless @user_group %>
+  <% if @challenge&.past? %>
+    <div class="mt-6 text-center text-xs text-base-content/60">
+      This challenge ended on <%= @challenge.end_date.strftime("%B %-d, %Y") %>. Groups are read-only.
+    </div>
+  <% elsif !@user_group %>
     <div class="mt-6 flex justify-center">
       <%= link_to 'Create Group', new_group_path, class: 'btn btn-primary w-full sm:w-auto' %>
     </div>

@@ -56,20 +56,33 @@
                 <div class="p-3 rounded-xl bg-primary/10 border-2 border-primary shadow-sm space-y-1.5">
                   <div class="flex items-center justify-between gap-2">
                     <span class="font-bold text-sm text-neutral truncate flex-1"><%= challenge.name %></span>
-                    <span class="badge badge-primary badge-xs py-1.5 px-2 text-[10px] font-semibold gap-1 shrink-0">
-                      <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
-                        <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
-                      </svg>
-                      <%= t('challenges.currently_active') %>
-                    </span>
+                    <% if challenge.past? %>
+                      <span class="badge badge-neutral badge-xs py-1.5 px-2 text-[10px] font-semibold shrink-0">
+                        Completed
+                      </span>
+                    <% else %>
+                      <span class="badge badge-primary badge-xs py-1.5 px-2 text-[10px] font-semibold gap-1 shrink-0">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" viewBox="0 0 20 20" fill="currentColor">
+                          <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
+                        </svg>
+                        <%= t('challenges.currently_active') %>
+                      </span>
+                    <% end %>
                   </div>
 
                   <div class="flex items-center justify-between gap-2 pt-0.5">
-                    <%# Daily Reading Status Badge %>
-                    <%= render(ReadingStatusBadgeComponent.new(challenge: challenge, status: st, variant: :compact)) %>
+                    <% if challenge.past? %>
+                      <span class="text-xs text-neutral/60">Ended <%= challenge.end_date.strftime("%b %-d, %Y") %></span>
+                      <%= link_to stats_path(challenge_id: challenge.id), class: "btn btn-primary btn-xs rounded-lg px-2.5" do %>
+                        View Stats
+                      <% end %>
+                    <% else %>
+                      <%# Daily Reading Status Badge %>
+                      <%= render(ReadingStatusBadgeComponent.new(challenge: challenge, status: st, variant: :compact)) %>
 
-                    <%= link_to reading_path, class: "btn btn-primary btn-xs rounded-lg px-2.5" do %>
-                      <%= t('challenges.start_reading', default: 'Read') %>
+                      <%= link_to reading_path, class: "btn btn-primary btn-xs rounded-lg px-2.5" do %>
+                        <%= t('challenges.start_reading', default: 'Read') %>
+                      <% end %>
                     <% end %>
                   </div>
                 </div>
@@ -80,18 +93,27 @@
                               class: "w-full text-left p-3 rounded-xl bg-base-100 hover:bg-base-200/80 border border-base-200 hover:border-base-300 transition-all block group cursor-pointer" do %>
                   <div class="flex items-center justify-between gap-2">
                     <span class="font-semibold text-sm text-neutral truncate flex-1 group-hover:text-primary transition-colors"><%= challenge.name %></span>
-                    <span class="text-xs text-primary font-medium opacity-0 group-hover:opacity-100 transition-opacity">
-                      <%= t('challenges.switch_to') %> &rarr;
-                    </span>
+                    <% if challenge.past? %>
+                      <span class="badge badge-ghost badge-xs text-[10px] shrink-0">Completed</span>
+                    <% else %>
+                      <span class="text-xs text-primary font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+                        <%= t('challenges.switch_to') %> &rarr;
+                      </span>
+                    <% end %>
                   </div>
 
                   <div class="flex items-center justify-between gap-2 mt-1.5">
-                    <%# Daily Reading Status Badge %>
-                    <%= render(ReadingStatusBadgeComponent.new(challenge: challenge, status: st, variant: :compact)) %>
+                    <% if challenge.past? %>
+                      <span class="text-xs text-neutral/60">Ended <%= challenge.end_date.strftime("%b %-d, %Y") %></span>
+                      <span class="text-[10px] text-primary font-medium">View Stats &rarr;</span>
+                    <% else %>
+                      <%# Daily Reading Status Badge %>
+                      <%= render(ReadingStatusBadgeComponent.new(challenge: challenge, status: st, variant: :compact)) %>
 
-                    <span class="text-[10px] text-neutral/50">
-                      <%= challenge.start_date.strftime("%b %d") %> &ndash; <%= challenge.end_date.strftime("%b %d") %>
-                    </span>
+                      <span class="text-[10px] text-neutral/50">
+                        <%= challenge.start_date.strftime("%b %d") %> &ndash; <%= challenge.end_date.strftime("%b %d") %>
+                      </span>
+                    <% end %>
                   </div>
                 <% end %>
               <% end %>
@@ -105,16 +127,21 @@
 
         <%# Footer Actions %>
         <div class="px-3 py-2.5 border-t border-base-200 bg-base-200/50 flex items-center justify-between gap-2 text-xs">
-          <%= link_to challenges_path, class: "btn btn-ghost btn-xs text-neutral/70 hover:text-primary gap-1 font-medium whitespace-nowrap" do %>
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-3.5 h-3.5 shrink-0">
-              <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
-            </svg>
-            <span><%= t('challenges.browse_all', default: 'Browse All') %></span>
-          <% end %>
+          <div class="flex items-center gap-1">
+            <%= link_to challenges_path, class: "btn btn-ghost btn-xs text-neutral/70 hover:text-primary gap-1 font-medium whitespace-nowrap" do %>
+              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-3.5 h-3.5 shrink-0">
+                <path stroke-linecap="round" stroke-linejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
+              </svg>
+              <span><%= t('challenges.browse_all', default: 'Browse All') %></span>
+            <% end %>
+            <%= link_to profile_enrollments_path, class: "btn btn-ghost btn-xs text-neutral/70 hover:text-primary font-medium whitespace-nowrap" do %>
+              History
+            <% end %>
+          </div>
 
           <% if can_create_challenges? %>
             <%= link_to new_challenge_path, class: "btn btn-ghost btn-xs text-primary font-semibold whitespace-nowrap" do %>
-              + <%= t('navigation.create_challenge', default: 'Create Challenge') %>
+              + <%= t('navigation.create_challenge', default: 'Create') %>
             <% end %>
           <% end %>
         </div>

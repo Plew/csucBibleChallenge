@@ -58,7 +58,7 @@ RSpec.describe Profile::EmailPreferencesController, type: :controller do
         it 'redirects to edit page with success notice' do
           patch :update, params: { user: { daily_email: false } }
           expect(response).to redirect_to(edit_profile_email_preferences_path)
-          expect(flash[:notice]).to eq('Email preferences updated successfully.')
+          expect(flash[:notice]).to eq('Notification preferences updated successfully.')
         end
       end
 

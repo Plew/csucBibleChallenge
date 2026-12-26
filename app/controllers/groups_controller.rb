@@ -19,6 +19,10 @@ class GroupsController < ApplicationController
 
   # GET /groups/new
   def new
+    if @challenge.past?
+      redirect_to groups_path, alert: "This challenge has ended."
+      return
+    end
     if current_user.groups.where(challenge_id: @challenge.id).exists?
       redirect_to groups_path, alert: "You are already in a group."
       return
@@ -28,6 +32,10 @@ class GroupsController < ApplicationController
 
   # POST /groups
   def create
+    if @challenge.past?
+      redirect_to groups_path, alert: "This challenge has ended."
+      return
+    end
     if current_user.groups.where(challenge_id: @challenge.id).exists?
       redirect_to groups_path, alert: "You are already in a group."
       return
@@ -81,6 +89,10 @@ class GroupsController < ApplicationController
 
   # POST /groups/:id/join
   def join
+    if @challenge.past?
+      redirect_to groups_path, alert: "This challenge has ended."
+      return
+    end
     group = @challenge.groups.find(params[:id])
     if current_user.groups.where(challenge_id: @challenge.id).exists?
       redirect_to groups_path, alert: "You are already in a group."

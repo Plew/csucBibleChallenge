@@ -51,7 +51,7 @@
                   ),
                   {},
                   id: "user_timezone_select",
-                  class: "select select-bordered select-sm w-full" %>
+                  class: "select select-bordered w-full bg-base-100" %>
             </div>
           </div>
 
@@ -67,7 +67,7 @@
                   <%= t('profile.daily_notifications_help', default: 'Receive the full daily chapter in your inbox with a one-click login link.') %>
                 </p>
               </div>
-              <%= f.check_box :daily_email, class: "toggle toggle-primary" %>
+              <%= f.check_box :daily_email, class: "toggle toggle-primary shrink-0 border-base-content/30" %>
             </div>
 
             <div class="form-control">
@@ -81,14 +81,14 @@
                     [label, h]
                   },
                   { selected: @user.daily_email_hour || 6 },
-                  class: "select select-bordered select-sm w-full max-w-xs" %>
+                  class: "select select-bordered w-full max-w-sm bg-base-100" %>
             </div>
           </div>
 
           <%# 3. Smart Habit Anchor ("23.5-Hour" Nudge) %>
           <div class="bg-base-200/50 border border-base-300 rounded-2xl p-4">
-            <label class="cursor-pointer flex items-start justify-between gap-3">
-              <div>
+            <div class="flex items-start justify-between gap-3">
+              <label for="user_smart_reminder_enabled" class="cursor-pointer">
                 <h3 class="font-bold text-sm flex items-center gap-1.5">
                   <span>⏱️</span>
                   <span>Smart Habit Window Reminder</span>
@@ -96,9 +96,9 @@
                 <p class="text-xs text-base-content/60 mt-0.5">
                   Automatically learns the time of day you usually read<%= @user.typical_reading_hour ? " (currently around #{Time.zone.parse("#{@user.typical_reading_hour}:00").strftime('%l:%M %p').strip})" : "" %> and sends a gentle nudge if you haven't checked in yet.
                 </p>
-              </div>
-              <%= f.check_box :smart_reminder_enabled, class: "toggle toggle-primary" %>
-            </label>
+              </label>
+              <%= f.check_box :smart_reminder_enabled, class: "toggle toggle-primary shrink-0 border-base-content/30" %>
+            </div>
           </div>
 
           <%# 4. Evening Streak Saver & Group Reminders (Web Push + Email) %>
@@ -124,7 +124,7 @@
                     [label, h]
                   },
                   { selected: @user.evening_reminder_hour || 20 },
-                  class: "select select-bordered select-sm w-full max-w-xs" %>
+                  class: "select select-bordered w-full max-w-sm bg-base-100" %>
             </div>
 
             <div class="overflow-x-auto">

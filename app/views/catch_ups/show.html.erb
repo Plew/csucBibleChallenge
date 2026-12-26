@@ -4,6 +4,16 @@
     <%= link_to t('common.back'), reading_path, class: "btn btn-sm btn-outline" %>
   </div>
 
+  <% if @challenge.past? %>
+    <div class="alert bg-base-200 border border-base-300 rounded-2xl mb-6 flex flex-wrap items-center justify-between gap-3">
+      <div class="text-sm">
+        <span class="font-bold">Challenge Completed</span> —
+        <strong><%= @challenge.name %></strong> ended on <%= @challenge.end_date.strftime("%B %-d, %Y") %>.
+      </div>
+      <%= link_to "View Final Stats →", stats_path(challenge_id: @challenge.id), class: "btn btn-primary btn-xs rounded-full" %>
+    </div>
+  <% end %>
+
   <% if @missed_readings.any? %>
     <p class="text-lg mb-4">
       <%= t('catch_up.heading', count: @missed_readings.size) %>
@@ -24,6 +34,14 @@
         </li>
       <% end %>
     </ul>
+  <% elsif @challenge.past? %>
+    <div class="text-center py-12 space-y-4">
+      <p class="text-xl font-semibold"><%= t('catch_up.all_caught_up') %></p>
+      <div class="flex flex-wrap justify-center gap-2">
+        <%= link_to "View Final Stats →", stats_path(challenge_id: @challenge.id), class: "btn btn-primary" %>
+        <%= link_to "Browse Challenges", challenges_path, class: "btn btn-outline" %>
+      </div>
+    </div>
   <% else %>
     <div class="text-center py-12">
       <p class="text-xl font-semibold mb-4"><%= t('catch_up.all_caught_up') %></p>
