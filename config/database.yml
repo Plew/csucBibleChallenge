@@ -30,7 +30,7 @@ test:
 production:
   <<: *default
   database: storage/production.sqlite3
-  pool: <%= ENV.fetch("RAILS_MAX_THREADS") { 10 } %>
+  pool: <%= [ ENV.fetch("RAILS_MAX_THREADS", 5).to_i + 4, 10 ].max %>
 
 # Solid Queue intentionally shares the primary database, which already contains its
 # tables. A top-level `queue:` entry is an environment, not a production connection.
