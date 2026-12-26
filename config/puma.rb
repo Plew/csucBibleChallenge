@@ -27,6 +27,13 @@
 threads_count = ENV.fetch("RAILS_MAX_THREADS", 3)
 threads threads_count, threads_count
 
+# Enable multi-process mode when WEB_CONCURRENCY > 1 so CRuby uses multiple CPU cores.
+workers_count = ENV.fetch("WEB_CONCURRENCY", 0).to_i
+if workers_count > 1
+  workers workers_count
+  preload_app!
+end
+
 # Specifies the `port` that Puma will listen on to receive requests; default is 3000.
 port ENV.fetch("PORT", 3000)
 

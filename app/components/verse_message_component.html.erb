@@ -1,8 +1,8 @@
 <div class="chat <%= is_own_message? ? 'chat-end' : 'chat-start' %> mb-3">
   <div class="chat-header text-xs flex items-center justify-between w-full pb-0.5">
-    <div class="flex items-center gap-1.5">
-      <span class="text-primary font-semibold"><%= message.user.username %></span>
-      <time class="text-[10px] text-neutral/40"><%= time_ago_in_words(message.created_at) %> ago</time>
+    <div class="flex items-center gap-1.5 min-w-0">
+      <span class="text-primary font-semibold truncate"><%= helpers.user_with_flair(message.user, reading&.challenge) %></span>
+      <time class="text-[10px] text-neutral/40 shrink-0"><%= time_ago_in_words(message.created_at) %> ago</time>
     </div>
     <% if is_own_message? %>
       <%= button_to reading_verse_message_path(reading, message, verse_number: verse_number),

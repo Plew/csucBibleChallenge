@@ -19,7 +19,7 @@ class ManageGroupStatistics
         group: group,
         member_count: count,
         on_schedule_percentage: count.zero? ? 0 : members.sum { |member| member[:on_schedule_percentage] } / count,
-        completion_percentage: expected.zero? ? 0 : (read.to_f / expected * 100).floor,
+        completion_percentage: expected.zero? ? 0 : (members.sum { |member| member[:credited_readings] }.to_f / expected * 100).floor,
         completed_readings: read,
         missing_readings: expected - read,
         caught_up_members: members.count { |member| member[:caught_up] },

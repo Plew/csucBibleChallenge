@@ -4,9 +4,13 @@ class UserChallengeEnrollment < ApplicationRecord
   belongs_to :user
   belongs_to :challenge
 
+  serialize :awarded_freeze_weeks, coder: JSON
+  serialize :awarded_freeze_milestones, coder: JSON
+
   validates :user_id, uniqueness: { scope: :challenge_id, message: "already enrolled in this challenge" }
   validates :role, inclusion: { in: ROLES }
 
+  before_create :initialize_streak_freezes
   after_create :send_initial_daily_reading_email
   after_destroy :cleanup_challenge_groups
 
@@ -14,7 +18,25 @@ class UserChallengeEnrollment < ApplicationRecord
     role == "organizer"
   end
 
+  def awarded_freeze_weeks_list
+    Array(awarded_freeze_weeks).map(&:to_s)
+  end
+
+  def awarded_freeze_milestones_list
+    Array(awarded_freeze_milestones).map(&:to_i)
+  end
+
   private
+
+  def initialize_streak_freezes
+    return unless challenge
+
+    if challenge.streak_freezes_enabled?
+      self.streak_freezes_count = [ challenge.initial_streak_freezes.to_i, challenge.max_streak_freezes.to_i ].min
+    else
+      self.streak_freezes_count = 0
+    end
+  end
 
   def cleanup_challenge_groups
     return if challenge.blank? || challenge.destroyed? || challenge.marked_for_destruction?
@@ -48,16 +70,6 @@ class UserChallengeEnrollment < ApplicationRecord
     readings = challenge.readings.where(scheduled_date: today).order(:book_number, :chapter_number).to_a
     return if readings.empty?
 
-    first_reading = readings.first
-    return if EmailLoginToken.exists?(user: user, reading: first_reading)
-
-    login_token = EmailLoginToken.create!(
-      user: user,
-      challenge: challenge,
-      reading: first_reading,
-      sent_at: Time.current
-    )
-
-    UserMailer.daily_reading(user, readings, login_token).deliver_later
+    NotificationDelivery.daily_reading(user, challenge, readings)
   end
 end

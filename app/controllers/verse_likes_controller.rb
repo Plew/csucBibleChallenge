@@ -49,7 +49,7 @@ class VerseLikesController < ApplicationController
   private
 
   def set_reading_and_verse
-    @reading = Reading.find(params[:reading_id])
+    @reading = authorized_readings.find(params[:reading_id])
     @verse_number = params[:verse_number].to_i
   end
 end

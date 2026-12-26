@@ -44,4 +44,32 @@ class UserMailer < ApplicationMailer
 
     mail(to: user.email, subject: "Bible Reading: #{@reading_title}")
   end
+
+  def streak_reminder(user, challenge, streak, reading_title, reading = nil)
+    @user = user
+    @challenge = challenge
+    @streak = streak
+    @reading_title = reading_title
+    @reading = reading
+    mail(to: user.email, subject: "🔥 Keep your #{streak}-day reading streak alive! (#{reading_title})")
+  end
+
+  def group_reminder(user, group, checked_in_count, total_members, reading_title, reading = nil)
+    @user = user
+    @group = group
+    @challenge = group.challenge
+    @checked_in_count = checked_in_count
+    @total_members = total_members
+    @reading_title = reading_title
+    @reading = reading
+    mail(to: user.email, subject: "👥 #{group.name}: #{checked_in_count}/#{total_members} members read #{reading_title} today!")
+  end
+
+  def comeback_reminder(user, challenge, reading_title, reading = nil)
+    @user = user
+    @challenge = challenge
+    @reading_title = reading_title
+    @reading = reading
+    mail(to: user.email, subject: "🌱 Jump back into today's chapter: #{reading_title}")
+  end
 end

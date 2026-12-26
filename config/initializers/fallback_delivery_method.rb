@@ -3,6 +3,15 @@ require "json"
 require "uri"
 
 class FallbackDeliveryMethod
+  class RateLimited < StandardError
+    attr_reader :retry_after
+
+    def initialize(retry_after)
+      @retry_after = retry_after
+      super("Email provider rate limited")
+    end
+  end
+
   attr_accessor :settings
 
   def initialize(settings = {})
@@ -15,10 +24,10 @@ class FallbackDeliveryMethod
     if aws_config.present? && aws_config[:access_key_id].present? && aws_config[:secret_access_key].present?
       begin
         deliver_via_aws_ses_api!(mail, aws_config)
-        Rails.logger.info "[ActionMailer] Successfully sent via Primary (Amazon SES HTTPS API) to: #{mail.destinations.join(', ')}"
+        Rails.logger.info "[ActionMailer] Successfully sent via Primary (Amazon SES HTTPS API) message_id=#{mail.message_id}"
         return
       rescue StandardError => e
-        Rails.logger.warn "[ActionMailer] Primary (Amazon SES HTTPS API) failed with #{e.class}: #{e.message}. Falling back to Secondary (Resend HTTPS API)..."
+        Rails.logger.warn "[ActionMailer] Primary (Amazon SES HTTPS API) failed with #{e.class}. Falling back to Secondary (Resend HTTPS API)..."
       end
     end
 
@@ -26,7 +35,7 @@ class FallbackDeliveryMethod
     resend_key = settings[:resend_api_key] || Rails.application.credentials.dig(:resend, :api_key)
     if resend_key.present?
       deliver_via_resend_api!(mail, resend_key)
-      Rails.logger.info "[ActionMailer] Successfully sent via Secondary (Resend HTTPS API) to: #{mail.destinations.join(', ')}"
+      Rails.logger.info "[ActionMailer] Successfully sent via Secondary (Resend HTTPS API) message_id=#{mail.message_id}"
     else
       raise "No email delivery method succeeded. Please check AWS SES and Resend credentials in Rails credentials."
     end
@@ -57,7 +66,8 @@ class FallbackDeliveryMethod
     client = Aws::SESV2::Client.new(
       region: aws_config[:region] || "us-east-1",
       access_key_id: aws_config[:access_key_id],
-      secret_access_key: aws_config[:secret_access_key]
+      secret_access_key: aws_config[:secret_access_key],
+      http_open_timeout: 5, http_read_timeout: 10, retry_limit: 2
     )
 
     client.send_email(
@@ -105,9 +115,23 @@ class FallbackDeliveryMethod
     })
     request.body = payload.to_json
 
+    EmailProviderThrottle.wait
     response = http.request(request)
+    if response.code.to_i == 429
+      retry_after = begin
+        Float(response["retry-after"])
+      rescue ArgumentError, TypeError
+        begin
+          Time.httpdate(response["retry-after"]) - Time.now
+        rescue ArgumentError, TypeError
+          60
+        end
+      end
+      retry_after = 60 unless retry_after.finite?
+      raise RateLimited.new([ retry_after, 1 ].max)
+    end
     unless response.is_a?(Net::HTTPSuccess)
-      raise "Resend API Error (#{response.code}): #{response.body}"
+      raise "Resend API Error (#{response.code})"
     end
 
     response

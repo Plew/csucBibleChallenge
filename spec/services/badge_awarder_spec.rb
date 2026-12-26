@@ -212,6 +212,42 @@ RSpec.describe BadgeAwarder do
         expect(user.user_badges.where(badge_key: "halfway_there").exists?).to be true
       end
     end
+
+    context "new habit & community badges" do
+      it "awards clockwork and atomic_clock for logging within the same 15-minute window across 7 days" do
+        tz = ActiveSupport::TimeZone[challenge.timezone]
+        7.times do |i|
+          date = (7 - i).days.ago.to_date
+          reading = create(:reading, challenge: challenge, scheduled_date: date, book_number: 1, chapter_number: i + 1)
+          ur = create(:user_reading, user: user, reading: reading, completed_on: date)
+          ur.update_column(:created_at, tz.local(date.year, date.month, date.day, 7, 10 + (i % 10)))
+        end
+
+        result = BadgeAwarder.new(user, challenge).call
+        expect(result).to include("clockwork", "atomic_clock")
+      end
+
+      it "awards gathered_together and crowd_reader based on active_readers_at_completion" do
+        date = 1.day.ago.to_date
+        reading = create(:reading, challenge: challenge, scheduled_date: date, book_number: 1, chapter_number: 1)
+        create(:user_reading, user: user, reading: reading, completed_on: date, active_readers_at_completion: 10)
+
+        result = BadgeAwarder.new(user, challenge).call
+        expect(result).to include("gathered_together", "crowd_reader")
+      end
+
+      it "awards saved_by_grace when a StreakFreeze saves day D and user reads on time on day D+1" do
+        d1 = 2.days.ago.to_date
+        d2 = 1.day.ago.to_date
+        r1 = create(:reading, challenge: challenge, scheduled_date: d1, book_number: 1, chapter_number: 1)
+        r2 = create(:reading, challenge: challenge, scheduled_date: d2, book_number: 1, chapter_number: 2)
+        StreakFreeze.create!(user: user, challenge: challenge, used_on_date: d1, reason: "auto_shield")
+        create(:user_reading, user: user, reading: r2, completed_on: d2)
+
+        result = BadgeAwarder.new(user, challenge).call
+        expect(result).to include("saved_by_grace")
+      end
+    end
   end
 
   describe ".revoke_unearned_halfway_badges!" do

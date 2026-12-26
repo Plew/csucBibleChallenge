@@ -52,7 +52,7 @@ module Irmbi
 
     # Allow iframe embedding for Campus Hub PWA and embedded contexts
     # Modern browsers use Content-Security-Policy frame-ancestors instead of obsolete X-Frame-Options
-    allowed_ancestors = ENV.fetch("SSO_FRAME_ANCESTORS", "*")
+    allowed_ancestors = ENV.fetch("SSO_FRAME_ANCESTORS", "'self'")
     config.action_dispatch.default_headers = {
       "X-Frame-Options" => "",
       "Content-Security-Policy" => "frame-ancestors #{allowed_ancestors};"

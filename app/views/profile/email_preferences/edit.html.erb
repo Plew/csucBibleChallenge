@@ -4,42 +4,222 @@
   </div>
 
   <div class="max-w-2xl mx-auto">
-    <div class="card bg-base-100 shadow-xl">
-      <div class="card-body">
-        <h2 class="card-title mb-4"><%= t('profile.email_prefs_title') %></h2>
-        <%= form_with(model: @user, url: profile_email_preferences_path, method: :patch, local: true) do |f| %>
-          <div class="form-control">
-            <label class="label cursor-pointer justify-start gap-4">
-              <%= f.check_box :daily_email, class: "checkbox checkbox-primary" %>
-              <div class="flex flex-col">
-                <span class="label-text font-medium"><%= t('profile.daily_notifications') %></span>
-                <span class="label-text-alt text-base-content/70"><%= t('profile.daily_notifications_help') %></span>
+    <div class="card bg-base-100 shadow-xl border border-base-200">
+      <div class="card-body space-y-6">
+        <div>
+          <h2 class="card-title text-2xl font-serif"><%= t('profile.email_prefs_title', default: 'Notification & Habit Reminders') %></h2>
+          <p class="text-sm text-base-content/70 mt-1">
+            Customize when and how you receive daily readings, streak protection alerts, and group accountability nudges in your local timezone.
+          </p>
+        </div>
+
+        <%= form_with(model: @user, url: profile_email_preferences_path, method: :patch, local: true, class: "space-y-6") do |f| %>
+          <% if @user.errors.any? %>
+            <div class="alert alert-error text-sm">
+              <ul class="list-disc list-inside">
+                <% @user.errors.full_messages.each do |msg| %>
+                  <li><%= msg %></li>
+                <% end %>
+              </ul>
+            </div>
+          <% end %>
+
+          <%# 1. Timezone Selection %>
+          <div class="bg-base-200/50 border border-base-300 rounded-2xl p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="font-bold text-sm flex items-center gap-1.5">
+                  <span>🌍</span>
+                  <span>Your Local Timezone</span>
+                </h3>
+                <p class="text-xs text-base-content/60">
+                  All email and push reminders are delivered based on your local time.
+                </p>
               </div>
+              <button type="button"
+                      class="btn btn-xs btn-outline rounded-lg"
+                      onclick="detectBrowserTimezone()">
+                Auto-Detect Timezone
+              </button>
+            </div>
+
+            <div class="form-control">
+              <%= f.select :timezone,
+                  options_for_select(
+                    [["Use Challenge Default Timezone", ""]] + timezone_options_for_select,
+                    @user.timezone.to_s
+                  ),
+                  {},
+                  id: "user_timezone_select",
+                  class: "select select-bordered select-sm w-full" %>
+            </div>
+          </div>
+
+          <%# 2. Morning Anchor (Daily Reading Email) %>
+          <div class="bg-base-200/50 border border-base-300 rounded-2xl p-4 space-y-4">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <h3 class="font-bold text-sm flex items-center gap-1.5">
+                  <span>🌅</span>
+                  <span>Morning Anchor — Daily Reading Email</span>
+                </h3>
+                <p class="text-xs text-base-content/60 mt-0.5">
+                  <%= t('profile.daily_notifications_help', default: 'Receive the full daily chapter in your inbox with a one-click login link.') %>
+                </p>
+              </div>
+              <%= f.check_box :daily_email, class: "toggle toggle-primary" %>
+            </div>
+
+            <div class="form-control">
+              <label class="label py-1" for="user_daily_email_hour">
+                <span class="label-text text-xs font-semibold"><%= t('profile.delivery_time', default: 'Morning Delivery Time') %></span>
+              </label>
+              <%= f.select :daily_email_hour,
+                  (0..23).map { |h|
+                    time_str = Time.zone.parse("#{h}:00").strftime("%l:%M %p").strip
+                    label = h == 6 ? "#{time_str} (Recommended Morning Anchor)" : time_str
+                    [label, h]
+                  },
+                  { selected: @user.daily_email_hour || 6 },
+                  class: "select select-bordered select-sm w-full max-w-xs" %>
+            </div>
+          </div>
+
+          <%# 3. Smart Habit Anchor ("23.5-Hour" Nudge) %>
+          <div class="bg-base-200/50 border border-base-300 rounded-2xl p-4">
+            <label class="cursor-pointer flex items-start justify-between gap-3">
+              <div>
+                <h3 class="font-bold text-sm flex items-center gap-1.5">
+                  <span>⏱️</span>
+                  <span>Smart Habit Window Reminder</span>
+                </h3>
+                <p class="text-xs text-base-content/60 mt-0.5">
+                  Automatically learns the time of day you usually read<%= @user.typical_reading_hour ? " (currently around #{Time.zone.parse("#{@user.typical_reading_hour}:00").strftime('%l:%M %p').strip})" : "" %> and sends a gentle nudge if you haven't checked in yet.
+                </p>
+              </div>
+              <%= f.check_box :smart_reminder_enabled, class: "toggle toggle-primary" %>
             </label>
           </div>
 
-          <div class="form-control mt-6">
-            <label class="label" for="user_daily_email_hour">
-              <span class="label-text font-medium"><%= t('profile.delivery_time') %></span>
-            </label>
-            <%= f.select :daily_email_hour,
-                (0..23).map { |h|
-                  time_str = Time.zone.parse("#{h}:00").strftime("%l:%M %p").strip
-                  label = h == 6 ? "#{time_str} (Default)" : time_str
-                  [label, h]
-                },
-                { selected: @user.daily_email_hour || 6 },
-                class: "select select-bordered w-full max-w-xs" %>
-            <label class="label">
-              <span class="label-text-alt text-base-content/70"><%= t('profile.delivery_time_help') %></span>
-            </label>
+          <%# 4. Evening Streak Saver & Group Reminders (Web Push + Email) %>
+          <div class="bg-base-200/50 border border-base-300 rounded-2xl p-4 space-y-4">
+            <div>
+              <h3 class="font-bold text-sm flex items-center gap-1.5">
+                <span>🔥</span>
+                <span>Evening Streak Saver & Group Reminders</span>
+              </h3>
+              <p class="text-xs text-base-content/60 mt-0.5">
+                Only sent on days when you haven't logged your reading yet by the evening reminder hour.
+              </p>
+            </div>
+
+            <div class="form-control">
+              <label class="label py-1" for="user_evening_reminder_hour">
+                <span class="label-text text-xs font-semibold">Evening Reminder Time</span>
+              </label>
+              <%= f.select :evening_reminder_hour,
+                  (17..23).map { |h|
+                    time_str = Time.zone.parse("#{h}:00").strftime("%l:%M %p").strip
+                    label = h == 20 ? "#{time_str} (Recommended — 8:00 PM)" : time_str
+                    [label, h]
+                  },
+                  { selected: @user.evening_reminder_hour || 20 },
+                  class: "select select-bordered select-sm w-full max-w-xs" %>
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="table table-sm w-full">
+                <thead>
+                  <tr class="text-xs text-base-content/60 border-b border-base-300">
+                    <th class="pl-0">Reminder Type</th>
+                    <th class="text-center">Web Push</th>
+                    <th class="text-center">Email</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-base-300/60">
+                  <tr>
+                    <td class="pl-0 py-3">
+                      <div class="font-semibold text-xs">🔥 Streak Saver Alert</div>
+                      <div class="text-[11px] text-base-content/60">Remind me before I lose my active reading streak</div>
+                    </td>
+                    <td class="text-center">
+                      <%= f.check_box :streak_reminder_push, class: "checkbox checkbox-primary checkbox-sm" %>
+                    </td>
+                    <td class="text-center">
+                      <%= f.check_box :streak_reminder_email, class: "checkbox checkbox-primary checkbox-sm" %>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td class="pl-0 py-3">
+                      <div class="font-semibold text-xs">👥 Group Reminders & Announcements</div>
+                      <div class="text-[11px] text-base-content/60">Group reminders, plus custom challenge-admin announcements when push is enabled.</div>
+                    </td>
+                    <td class="text-center">
+                      <%= f.check_box :group_reminder_push, class: "checkbox checkbox-primary checkbox-sm" %>
+                    </td>
+                    <td class="text-center">
+                      <%= f.check_box :group_reminder_email, class: "checkbox checkbox-primary checkbox-sm" %>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
 
-          <div class="form-control mt-6">
-            <%= f.submit t('profile.save_preferences'), class: "btn btn-primary" %>
+          <div class="form-control pt-2">
+            <%= f.submit t('profile.save_preferences', default: 'Save Notification Preferences'), class: "btn btn-primary w-full rounded-xl" %>
           </div>
         <% end %>
       </div>
     </div>
   </div>
 </div>
+
+<script>
+  function detectBrowserTimezone() {
+    try {
+      const iana = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const map = {
+        "America/New_York": "Eastern Time (US & Canada)",
+        "America/Detroit": "Eastern Time (US & Canada)",
+        "America/Indiana/Indianapolis": "Eastern Time (US & Canada)",
+        "America/Chicago": "Central Time (US & Canada)",
+        "America/Denver": "Mountain Time (US & Canada)",
+        "America/Phoenix": "Arizona",
+        "America/Los_Angeles": "Pacific Time (US & Canada)",
+        "America/Anchorage": "Alaska",
+        "Pacific/Honolulu": "Hawaii",
+        "Europe/London": "London",
+        "Europe/Paris": "Paris",
+        "Europe/Berlin": "Berlin",
+        "Asia/Tokyo": "Tokyo",
+        "Asia/Seoul": "Seoul",
+        "Asia/Shanghai": "Beijing",
+        "Asia/Hong_Kong": "Hong Kong",
+        "Asia/Singapore": "Singapore",
+        "Australia/Sydney": "Sydney"
+      };
+      const select = document.getElementById("user_timezone_select");
+      if (!select) return;
+      const railsTz = map[iana];
+      if (railsTz) {
+        for (const opt of select.options) {
+          if (opt.value === railsTz) {
+            select.value = railsTz;
+            return;
+          }
+        }
+      }
+      // Fallback: try matching city name
+      const city = iana.split("/").pop().replace(/_/g, " ");
+      for (const opt of select.options) {
+        if (opt.text.toLowerCase().includes(city.toLowerCase())) {
+          select.value = opt.value;
+          return;
+        }
+      }
+    } catch (e) {
+      console.warn("Could not detect timezone:", e);
+    }
+  }
+</script>

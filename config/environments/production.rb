@@ -1,3 +1,5 @@
+require_relative "../../lib/resilient_file_store"
+
 require "active_support/core_ext/integer/time"
 
 Rails.application.configure do
@@ -48,7 +50,7 @@ Rails.application.configure do
 
   # Replace the default in-process memory cache store with a durable alternative.
   # Using file_store instead of solid_cache due to SQLite upsert compatibility issues
-  config.cache_store = :file_store, Rails.root.join("tmp", "cache")
+  config.cache_store = ResilientFileStore.new(Rails.root.join("tmp", "cache"))
 
   # Replace the default in-process and non-durable queuing backend for Active Job.
   config.active_job.queue_adapter = :solid_queue

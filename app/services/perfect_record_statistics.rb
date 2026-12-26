@@ -56,7 +56,7 @@ class PerfectRecordStatistics
       .where(challenge_id: @challenge.id, user_id: perfect_user_ids)
       .pluck(:user_id)
 
-    users = User.where(id: enrolled_ids).order(:username).select(:id, :username)
+    users = User.where(id: enrolled_ids).order(:username).select(:id, :username, :equipped_badge_key)
 
     {
       users: users,

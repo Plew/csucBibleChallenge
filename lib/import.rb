@@ -180,7 +180,7 @@ class Import
     text = text.gsub("&lt;", "<")     # less than
     text = text.gsub("&gt;", ">")     # greater than
 
-    text
+    CGI.unescapeHTML(text)
   end
 
   def upsert_verses(verses)

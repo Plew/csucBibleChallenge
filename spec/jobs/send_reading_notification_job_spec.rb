@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe SendReadingNotificationJob, type: :job do
+  include ActiveJob::TestHelper
+
   let(:challenge) { create(:challenge) }
   let(:group) { create(:group, challenge: challenge) }
   let(:reader) { create(:user) }
@@ -8,6 +10,8 @@ RSpec.describe SendReadingNotificationJob, type: :job do
   let(:reading) { create(:reading, challenge: challenge, book_number: 1, chapter_number: 3) }
 
   before do
+    create(:user_challenge_enrollment, user: reader, challenge: challenge)
+    create(:user_challenge_enrollment, user: group_mate, challenge: challenge)
     create(:user_group_enrollment, user: reader, group: group)
     create(:user_group_enrollment, user: group_mate, group: group)
 
@@ -26,7 +30,7 @@ RSpec.describe SendReadingNotificationJob, type: :job do
       )
     )
 
-    SendReadingNotificationJob.perform_now(reader.id, reading.id)
+    perform_enqueued_jobs { SendReadingNotificationJob.perform_now(reader.id, reading.id) }
   end
 
   it "does not send a notification to the reader themselves" do
@@ -34,7 +38,7 @@ RSpec.describe SendReadingNotificationJob, type: :job do
 
     expect(WebPush).not_to receive(:payload_send)
 
-    SendReadingNotificationJob.perform_now(reader.id, reading.id)
+    perform_enqueued_jobs { SendReadingNotificationJob.perform_now(reader.id, reading.id) }
   end
 
   it "does nothing if the user has no group for the challenge" do
@@ -42,24 +46,25 @@ RSpec.describe SendReadingNotificationJob, type: :job do
 
     expect(WebPush).not_to receive(:payload_send)
 
-    SendReadingNotificationJob.perform_now(user_without_group.id, reading.id)
+    perform_enqueued_jobs { SendReadingNotificationJob.perform_now(user_without_group.id, reading.id) }
   end
 
   it "does nothing if no group mates have subscriptions" do
     expect(WebPush).not_to receive(:payload_send)
 
-    SendReadingNotificationJob.perform_now(reader.id, reading.id)
+    perform_enqueued_jobs { SendReadingNotificationJob.perform_now(reader.id, reading.id) }
   end
 
   it "sends to multiple group mates" do
     another_mate = create(:user)
+    create(:user_challenge_enrollment, user: another_mate, challenge: challenge)
     create(:user_group_enrollment, user: another_mate, group: group)
     create(:push_subscription, user: group_mate)
     create(:push_subscription, user: another_mate)
 
     expect(WebPush).to receive(:payload_send).twice
 
-    SendReadingNotificationJob.perform_now(reader.id, reading.id)
+    perform_enqueued_jobs { SendReadingNotificationJob.perform_now(reader.id, reading.id) }
   end
 
   it "includes the book name and chapter in the notification" do
@@ -71,7 +76,7 @@ RSpec.describe SendReadingNotificationJob, type: :job do
       expect(payload["title"]).to include("3")
     end
 
-    SendReadingNotificationJob.perform_now(reader.id, reading.id)
+    perform_enqueued_jobs { SendReadingNotificationJob.perform_now(reader.id, reading.id) }
   end
 
   it "destroys expired subscriptions" do
@@ -80,19 +85,21 @@ RSpec.describe SendReadingNotificationJob, type: :job do
     response = instance_double(Net::HTTPResponse, body: "expired", code: "410")
     allow(WebPush).to receive(:payload_send).and_raise(WebPush::ExpiredSubscription.new(response, "localhost"))
 
-    SendReadingNotificationJob.perform_now(reader.id, reading.id)
+    perform_enqueued_jobs { SendReadingNotificationJob.perform_now(reader.id, reading.id) }
 
     expect(PushSubscription.find_by(id: subscription.id)).to be_nil
   end
 
-  it "logs a warning on other WebPush errors without raising" do
+  it "schedules a retry on transient WebPush errors without raising" do
     create(:push_subscription, user: group_mate)
 
     allow(WebPush).to receive(:payload_send).and_raise(WebPush::Error.new("test error"))
 
-    expect(Rails.logger).to receive(:warn).with(/Web push failed/)
+    expect { perform_enqueued_jobs { SendReadingNotificationJob.perform_now(reader.id, reading.id) } }.not_to raise_error
 
-    expect { SendReadingNotificationJob.perform_now(reader.id, reading.id) }.not_to raise_error
+    delivery = NotificationDelivery.last
+    expect(delivery.status).to eq("pending")
+    expect(delivery.last_error).to eq("retryable")
   end
 
   it "does not send notifications for past readings" do
@@ -101,7 +108,7 @@ RSpec.describe SendReadingNotificationJob, type: :job do
 
     expect(WebPush).not_to receive(:payload_send)
 
-    SendReadingNotificationJob.perform_now(reader.id, past_reading.id)
+    perform_enqueued_jobs { SendReadingNotificationJob.perform_now(reader.id, past_reading.id) }
   end
 
   it "does not send notifications for future readings" do
@@ -110,14 +117,14 @@ RSpec.describe SendReadingNotificationJob, type: :job do
 
     expect(WebPush).not_to receive(:payload_send)
 
-    SendReadingNotificationJob.perform_now(reader.id, future_reading.id)
+    perform_enqueued_jobs { SendReadingNotificationJob.perform_now(reader.id, future_reading.id) }
   end
 
   it "handles missing user gracefully" do
-    expect { SendReadingNotificationJob.perform_now(-1, reading.id) }.not_to raise_error
+    expect { perform_enqueued_jobs { SendReadingNotificationJob.perform_now(-1, reading.id) } }.not_to raise_error
   end
 
   it "handles missing reading gracefully" do
-    expect { SendReadingNotificationJob.perform_now(reader.id, -1) }.not_to raise_error
+    expect { perform_enqueued_jobs { SendReadingNotificationJob.perform_now(reader.id, -1) } }.not_to raise_error
   end
 end

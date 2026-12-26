@@ -10,39 +10,20 @@ class UserStatistics
 
   # Percentage of readings completed by the user up to the current date (within stats date range)
   def completion_rate
-    effective_end = [ challenge.effective_stats_end_date, Date.current ].min
-    return 0 if effective_end < challenge.effective_stats_start_date
+    ReadingCreditStatistics.new(challenge, [ user.id ]).by_user_id.fetch(user.id)[:completion_percentage]
+  end
 
-    eval_range = challenge.effective_stats_start_date..effective_end
-    total_readings = challenge.readings.where(scheduled_date: eval_range).count
-    return 0 if total_readings.zero?
+  def current_streak
+    streak_service.current_streak
+  end
 
-    completed = user.user_readings.joins(:reading)
-                    .where(readings: { challenge_id: challenge.id, scheduled_date: eval_range })
-                    .count
-    return 100 if completed == total_readings
-
-    (completed.to_f / total_readings * 100).floor
+  def streak_freezes_count
+    streak_service.freezes_available
   end
 
   # Longest streak of consecutive days with completed readings
   def longest_streak
-    dates = user.user_readings.joins(:reading)
-                .where(readings: { challenge_id: challenge.id, scheduled_date: challenge.stats_date_range })
-                .pluck(:completed_on).uniq.sort
-    max_streak = 0
-    current_streak = 0
-    prev_date = nil
-    dates.each do |date|
-      if prev_date && date == prev_date + 1.day
-        current_streak += 1
-      else
-        current_streak = 1
-      end
-      max_streak = [ max_streak, current_streak ].max
-      prev_date = date
-    end
-    max_streak
+    streak_service.longest_streak
   end
 
   def join_date
@@ -73,6 +54,10 @@ class UserStatistics
 
   def on_schedule_stats
     @on_schedule_stats ||= OnScheduleStatistic.new(user, challenge)
+  end
+
+  def streak_service
+    @streak_service ||= StreakService.new(user, challenge)
   end
 
   def last_activity_date

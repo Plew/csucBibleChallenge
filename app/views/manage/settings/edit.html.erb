@@ -120,6 +120,111 @@
           </div>
         </div>
 
+        <div class="divider text-xs text-base-content/50 uppercase tracking-wider">Streaks & Freeze Rules</div>
+
+        <div class="bg-base-200/50 border border-base-300 rounded-2xl p-4 space-y-4">
+          <div class="form-control">
+            <label class="label cursor-pointer">
+              <div class="pr-4">
+                <span class="label-text font-bold flex items-center gap-1.5">
+                  <span>❄️</span>
+                  <span>Enable Streak Freezes</span>
+                </span>
+                <p class="text-xs text-base-content/60 mt-0.5">
+                  Allow readers to earn and hold Streak Freezes that automatically protect their streak, On-Target %, and Group stats when a day is missed.
+                </p>
+              </div>
+              <%= form.check_box :streak_freezes_enabled, class: "toggle toggle-info" %>
+            </label>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="form-control">
+              <%= form.label :max_streak_freezes, "Max Freezes Held (0–5)", class: "label py-1 text-xs font-semibold" %>
+              <%= form.number_field :max_streak_freezes, in: 0..5, class: "input input-bordered input-sm w-full" %>
+              <span class="text-[11px] text-base-content/60 mt-1">Cap on stored freezes per reader</span>
+            </div>
+
+            <div class="form-control">
+              <%= form.label :initial_streak_freezes, "Starter Freezes (0–3)", class: "label py-1 text-xs font-semibold" %>
+              <%= form.number_field :initial_streak_freezes, in: 0..3, class: "input input-bordered input-sm w-full" %>
+              <span class="text-[11px] text-base-content/60 mt-1">Granted when joining challenge</span>
+            </div>
+
+            <div class="form-control">
+              <%= form.label :freeze_milestone_interval, "Milestone Refill (Days)", class: "label py-1 text-xs font-semibold" %>
+              <%= form.number_field :freeze_milestone_interval, in: 0..365, class: "input input-bordered input-sm w-full" %>
+              <span class="text-[11px] text-base-content/60 mt-1">+1 freeze every N streak days (0 = off)</span>
+            </div>
+          </div>
+
+          <div class="form-control pt-1">
+            <label class="label cursor-pointer">
+              <div class="pr-4">
+                <span class="label-text font-semibold">Comeback Grace for Struggling Readers</span>
+                <p class="text-xs text-base-content/60 mt-0.5">
+                  When enabled, readers with 0 freezes who missed a day in the past week earn 1 recovery freeze when they return and complete a reading on time.
+                </p>
+              </div>
+              <%= form.check_box :freeze_comeback_grace, class: "toggle toggle-primary toggle-sm" %>
+            </label>
+          </div>
+
+          <% challenge_weeks = @challenge.all_challenge_weeks %>
+          <% if challenge_weeks.any? %>
+            <div class="pt-2 border-t border-base-300">
+              <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div>
+                  <div class="text-sm font-bold flex items-center gap-1.5">
+                    <span>🎯</span>
+                    <span>Designated Bonus Freeze Weeks (100% Weekly Completion = +1 Freeze)</span>
+                  </div>
+                  <p class="text-xs text-base-content/60">
+                    Select specific weeks where anyone who completes 100% of that week's scheduled readings on time earns a bonus Streak Freeze.
+                  </p>
+                </div>
+                <div class="flex items-center gap-1">
+                  <button type="button"
+                          class="btn btn-xs btn-outline"
+                          onclick="document.querySelectorAll('.freeze-week-checkbox').forEach(cb => cb.checked = true)">
+                    All Weeks
+                  </button>
+                  <button type="button"
+                          class="btn btn-xs btn-outline"
+                          onclick="document.querySelectorAll('.freeze-week-checkbox').forEach((cb, idx) => cb.checked = (idx % 2 === 0))">
+                    Every Other
+                  </button>
+                  <button type="button"
+                          class="btn btn-xs btn-ghost"
+                          onclick="document.querySelectorAll('.freeze-week-checkbox').forEach(cb => cb.checked = false)">
+                    Clear
+                  </button>
+                </div>
+              </div>
+
+              <%= hidden_field_tag "challenge[freeze_reward_weeks][]", "" %>
+              <% selected_weeks = @challenge.freeze_reward_weeks_list %>
+              <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-60 overflow-y-auto p-1">
+                <% challenge_weeks.each do |week| %>
+                  <% is_checked = selected_weeks.include?(week[:week_number]) %>
+                  <label class="flex items-center gap-2 p-2 rounded-xl border border-base-300 bg-base-100 hover:border-info cursor-pointer text-xs transition-colors">
+                    <%= check_box_tag "challenge[freeze_reward_weeks][]",
+                                      week[:week_number],
+                                      is_checked,
+                                      class: "checkbox checkbox-xs checkbox-info freeze-week-checkbox" %>
+                    <div class="leading-tight">
+                      <div class="font-bold"><%= week[:label] %></div>
+                      <div class="text-[11px] text-base-content/60">
+                        <%= week[:start_date].strftime("%b %-d") %> – <%= week[:end_date].strftime("%b %-d") %>
+                      </div>
+                    </div>
+                  </label>
+                <% end %>
+              </div>
+            </div>
+          <% end %>
+        </div>
+
         <div class="form-control mt-4">
           <%= form.submit t("common.save_changes"), class: "btn btn-primary w-full" %>
         </div>

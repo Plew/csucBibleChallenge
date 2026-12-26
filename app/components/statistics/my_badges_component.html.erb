@@ -9,16 +9,26 @@
       <% earned_badges.each do |user_badge| %>
         <% badge = BadgeCatalog.find(user_badge.badge_key) %>
         <% next unless badge %>
-        <%= helpers.link_to helpers.badge_path(badge_key: badge.key), class: "flex items-center gap-3 p-2 rounded-lg bg-base-100 hover:bg-base-300 transition-colors" do %>
-          <span class="text-2xl flex-shrink-0"><%= badge_icon(badge.icon) %></span>
-          <div class="min-w-0 flex-1">
-            <div class="text-sm font-semibold leading-tight"><%= t("badges.#{badge.key}.name") %></div>
-            <div class="text-xs text-base-content/60 leading-tight"><%= t("badges.#{badge.key}.description") %></div>
-            <div class="text-xs text-success leading-tight mt-0.5">
-              <%= t('badges.earned_on', date: helpers.l(user_badge.created_at.to_date, format: :long)) %>
+        <% is_equipped = user_badge.user&.equipped_badge_key == badge.key %>
+        <div class="flex items-center gap-3 p-2 rounded-lg bg-base-100 hover:bg-base-300 transition-colors <%= 'ring-1 ring-primary/40' if is_equipped %>">
+          <%= helpers.link_to helpers.badge_path(badge_key: badge.key), class: "flex items-center gap-3 min-w-0 flex-1" do %>
+            <span class="text-2xl flex-shrink-0"><%= badge_icon(badge.icon) %></span>
+            <div class="min-w-0 flex-1">
+              <div class="text-sm font-semibold leading-tight"><%= t("badges.#{badge.key}.name") %></div>
+              <div class="text-xs text-base-content/60 leading-tight"><%= t("badges.#{badge.key}.description") %></div>
+              <div class="text-xs text-success leading-tight mt-0.5">
+                <%= t('badges.earned_on', date: helpers.l(user_badge.created_at.to_date, format: :long)) %>
+              </div>
             </div>
+          <% end %>
+          <div class="flex-shrink-0">
+            <%= helpers.button_to helpers.equip_badge_path(badge_key: badge.key),
+                                  method: :patch,
+                                  class: "btn btn-xs rounded-full #{is_equipped ? 'btn-primary' : 'btn-outline btn-primary'}" do %>
+              <%= is_equipped ? "✓ Equipped" : "Equip" %>
+            <% end %>
           </div>
-        <% end %>
+        </div>
       <% end %>
     </div>
   </div>

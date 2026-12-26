@@ -8,7 +8,17 @@
   <div class="flex flex-col items-center mb-6">
     <span class="text-5xl mb-2"><%= badge_icon(@badge.icon) %></span>
     <h1 class="text-xl font-bold text-base-content"><%= t("badges.#{@badge.key}.name") %></h1>
-    <p class="text-sm text-base-content/60"><%= t("badges.#{@badge.key}.description") %></p>
+    <p class="text-sm text-base-content/60 text-center"><%= t("badges.#{@badge.key}.description") %></p>
+    <% if @is_earned_by_me %>
+      <% is_equipped = current_user.equipped_badge_key == @badge.key %>
+      <div class="mt-3">
+        <%= button_to equip_badge_path(badge_key: @badge.key),
+                      method: :patch,
+                      class: "btn btn-sm rounded-full #{is_equipped ? 'btn-primary' : 'btn-outline btn-primary'}" do %>
+          <%= is_equipped ? "✓ #{t('badges.equipped')} (Click to Remove)" : "✨ #{t('badges.equip')}" %>
+        <% end %>
+      </div>
+    <% end %>
   </div>
 
   <div class="bg-base-100 rounded-lg shadow p-3">

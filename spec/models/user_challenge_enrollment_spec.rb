@@ -53,9 +53,10 @@ RSpec.describe UserChallengeEnrollment, type: :model do
     let!(:today_reading) { create(:reading, challenge: challenge, scheduled_date: Date.current, book_number: 40, chapter_number: 1) }
 
     it 'enqueues daily reading email for active challenge with readings today' do
+      ActionMailer::Base.deliveries.clear
       expect {
-        create(:user_challenge_enrollment, user: user, challenge: challenge)
-      }.to have_enqueued_mail(UserMailer, :daily_reading)
+        perform_enqueued_jobs { create(:user_challenge_enrollment, user: user, challenge: challenge) }
+      }.to change { ActionMailer::Base.deliveries.count }.by(1)
 
       expect(EmailLoginToken.where(user: user, reading: today_reading).exists?).to be true
     end

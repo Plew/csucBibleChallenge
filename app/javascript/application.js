@@ -17,7 +17,6 @@ import "controllers"
 window.Turbo.setProgressBarDelay(100)
 import "chartkick"
 import "Chart.bundle"
-import "chart.js"
 
 if ("serviceWorker" in navigator) {
   navigator.serviceWorker.register("/service-worker", { scope: "/" }).then((registration) => {

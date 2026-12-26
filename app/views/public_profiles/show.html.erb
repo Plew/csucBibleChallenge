@@ -8,7 +8,9 @@
         <%= image_tag Avatarro.image(@user.username), size: "128x128", class: "rounded-full shadow-lg" %>
       <% end %>
     </div>
-    <h1 class="text-xl font-bold text-base-content"><%= @user.name %></h1>
+    <h1 class="text-xl font-bold text-base-content flex items-center gap-2">
+      <%= user_with_flair(@user, @challenge) %>
+    </h1>
   </div>
 
   <%# Badges section %>

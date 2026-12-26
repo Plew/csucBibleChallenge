@@ -9,6 +9,7 @@ class Profile::PasswordsController < Profile::BaseController
     @user = current_user
 
     if @user.update(password_params)
+      log_in @user
       redirect_to edit_profile_password_path, notice: "Password updated successfully."
     else
       render :edit, status: :unprocessable_content

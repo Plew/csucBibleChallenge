@@ -7,8 +7,8 @@ RSpec.describe "PushSubscriptions", type: :request do
     let(:params) do
       {
         endpoint: "https://fcm.googleapis.com/fcm/send/abc123",
-        p256dh_key: "BNcRdreALRFXTkOOUHK1EtK2wtaz5Ry4YfYCA_0QTpQtUbVlUls0VJXg7A8u-Ts1XbjhazAkj7I99e8p8l930ds=",
-        auth_key: "tBHItJI5svbpC7-InjCr3A=="
+        p256dh_key: "BAXGlZqvjGH7Rp4SC2cdUXm88edhX9Hg3xkSDZFCeWuoQKCCcX66mK88oVzpE20sySgjaI1foHLzlHeHVOruYfI",
+        auth_key: "2YYe9ofQOSk865a_qNA71w"
       }
     end
 
@@ -23,6 +23,28 @@ RSpec.describe "PushSubscriptions", type: :request do
         expect(response).to have_http_status(:ok)
       end
 
+      it "keeps the working endpoint when a rotation has invalid keys" do
+        post push_subscriptions_path, params: params, as: :json
+        original = PushSubscription.find_by!(endpoint: params[:endpoint])
+        post push_subscriptions_path, params: params.merge(endpoint: params[:endpoint] + "-rotated", auth_key: "bad"), as: :json
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(original.reload.endpoint).to eq(params[:endpoint])
+        expect(user.push_subscriptions.count).to eq(1)
+      end
+
+      it "does not let another browser claim another account's endpoint" do
+        other = create(:push_subscription, endpoint: params[:endpoint])
+        post push_subscriptions_path, params: params, as: :json
+        expect(response).to have_http_status(:conflict)
+        expect(other.reload.user_id).not_to eq(user.id)
+      end
+
+      it "rejects private network endpoints" do
+        post push_subscriptions_path, params: params.merge(endpoint: "https://127.0.0.1/internal"), as: :json
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(user.push_subscriptions).to be_empty
+      end
+
       it "associates the subscription with the current user" do
         post push_subscriptions_path, params: params, as: :json
 
@@ -33,12 +55,13 @@ RSpec.describe "PushSubscriptions", type: :request do
 
       it "updates an existing subscription with the same endpoint" do
         create(:push_subscription, user: user, endpoint: params[:endpoint])
+        new_auth = Base64.urlsafe_encode64(SecureRandom.random_bytes(16), padding: false)
 
         expect {
-          post push_subscriptions_path, params: params.merge(auth_key: "new_auth_key"), as: :json
+          post push_subscriptions_path, params: params.merge(auth_key: new_auth), as: :json
         }.not_to change(PushSubscription, :count)
 
-        expect(PushSubscription.find_by(endpoint: params[:endpoint]).auth_key).to eq("new_auth_key")
+        expect(PushSubscription.find_by(endpoint: params[:endpoint]).auth_key).to eq(new_auth)
       end
     end
 
@@ -92,7 +115,9 @@ RSpec.describe "PushSubscriptions", type: :request do
       end
 
       it "sends a test webpush payload when subscriptions exist" do
-        create(:push_subscription, user: user)
+        subscription = build(:push_subscription, user: user)
+        post push_subscriptions_path, params: subscription.attributes.slice("endpoint", "p256dh_key", "auth_key"), as: :json
+        allow(WebPushService).to receive(:configured?).and_return(true)
         allow(WebPush).to receive(:payload_send).and_return(true)
 
         post test_push_subscriptions_path, as: :json

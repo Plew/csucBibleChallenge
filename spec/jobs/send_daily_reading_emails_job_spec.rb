@@ -1,8 +1,14 @@
 require 'rails_helper'
 
 RSpec.describe SendDailyReadingEmailsJob, type: :job do
+  include ActiveJob::TestHelper
+
   before do
     ActionMailer::Base.default_url_options[:host] = 'test.host'
+  end
+
+  def run_job
+    perform_enqueued_jobs { described_class.perform_now }
   end
 
   describe '#perform' do
@@ -43,6 +49,7 @@ RSpec.describe SendDailyReadingEmailsJob, type: :job do
 
       ActionMailer::Base.deliveries.clear
       EmailLoginToken.delete_all
+      NotificationDelivery.delete_all
     end
 
     context 'when it is 6am in the challenge timezone' do
@@ -54,12 +61,12 @@ RSpec.describe SendDailyReadingEmailsJob, type: :job do
 
       it 'sends emails to users who want daily emails' do
         expect {
-          described_class.perform_now
+          run_job
         }.to change { ActionMailer::Base.deliveries.count }.by(1)
       end
 
       it 'does not send emails to users who opted out' do
-        described_class.perform_now
+        run_job
 
         delivered_emails = ActionMailer::Base.deliveries
         recipient_emails = delivered_emails.map(&:to).flatten
@@ -70,7 +77,7 @@ RSpec.describe SendDailyReadingEmailsJob, type: :job do
 
       it 'creates email login tokens for sent emails' do
         expect {
-          described_class.perform_now
+          run_job
         }.to change { EmailLoginToken.count }.by(1)
 
         token = EmailLoginToken.last
@@ -81,7 +88,7 @@ RSpec.describe SendDailyReadingEmailsJob, type: :job do
       end
 
       it 'sends emails with correct subject' do
-        described_class.perform_now
+        run_job
 
         email = ActionMailer::Base.deliveries.last
         expect(email.subject).to match(/Bible Reading:/)
@@ -94,7 +101,7 @@ RSpec.describe SendDailyReadingEmailsJob, type: :job do
 
         it 'sends exactly ONE email containing all 4 chapters' do
           expect {
-            described_class.perform_now
+            run_job
           }.to change { ActionMailer::Base.deliveries.count }.by(1)
 
           email = ActionMailer::Base.deliveries.last
@@ -112,12 +119,13 @@ RSpec.describe SendDailyReadingEmailsJob, type: :job do
         create(:user_challenge_enrollment, user: user_with_8am_email, challenge: berlin_challenge)
         ActionMailer::Base.deliveries.clear
         EmailLoginToken.delete_all
+        NotificationDelivery.delete_all
       end
 
       it 'sends to the 8am user when it is 8am in challenge timezone' do
         travel_to(Time.find_zone!(berlin_timezone).parse("2026-09-01 08:00:00")) do
           expect {
-            described_class.perform_now
+            run_job
           }.to change { ActionMailer::Base.deliveries.count }.by(1)
 
           email = ActionMailer::Base.deliveries.last
@@ -127,7 +135,7 @@ RSpec.describe SendDailyReadingEmailsJob, type: :job do
 
       it 'does not send to the 8am user when it is 6am in challenge timezone' do
         travel_to(Time.find_zone!(berlin_timezone).parse("2026-09-01 06:00:00")) do
-          described_class.perform_now
+          run_job
           recipient_emails = ActionMailer::Base.deliveries.map(&:to).flatten
           expect(recipient_emails).to include(user_with_email.email)
           expect(recipient_emails).not_to include(user_with_8am_email.email)
@@ -185,22 +193,22 @@ RSpec.describe SendDailyReadingEmailsJob, type: :job do
       end
 
       it 'does not send duplicate emails on re-run' do
-        described_class.perform_now
+        run_job
         expect(ActionMailer::Base.deliveries.count).to eq(1)
 
         ActionMailer::Base.deliveries.clear
 
-        # Run again — should not send because token already exists
+        # Run again — should not send because delivery is already reserved
         expect {
-          described_class.perform_now
+          run_job
         }.not_to change { ActionMailer::Base.deliveries.count }
       end
 
       it 'does not create duplicate tokens on re-run' do
-        described_class.perform_now
+        run_job
         initial_count = EmailLoginToken.count
 
-        described_class.perform_now
+        run_job
         expect(EmailLoginToken.count).to eq(initial_count)
       end
     end
@@ -212,7 +220,7 @@ RSpec.describe SendDailyReadingEmailsJob, type: :job do
           create(:reading, challenge: berlin_challenge, scheduled_date: berlin_date)
           create(:reading, challenge: tokyo_challenge, scheduled_date: berlin_date)
 
-          described_class.perform_now
+          run_job
 
           delivered_to_challenges = EmailLoginToken.pluck(:challenge_id)
           expect(delivered_to_challenges).to include(berlin_challenge.id)
@@ -226,7 +234,7 @@ RSpec.describe SendDailyReadingEmailsJob, type: :job do
           create(:reading, challenge: berlin_challenge, scheduled_date: tokyo_date)
           create(:reading, challenge: tokyo_challenge, scheduled_date: tokyo_date)
 
-          described_class.perform_now
+          run_job
 
           delivered_to_challenges = EmailLoginToken.pluck(:challenge_id)
           expect(delivered_to_challenges).to include(tokyo_challenge.id)

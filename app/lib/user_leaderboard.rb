@@ -3,7 +3,8 @@ class UserLeaderboard
 
   def initialize(challenge, limit: 10)
     @challenge = challenge
-    @limit = limit
+    @limit = Integer(limit)
+    raise ArgumentError, "limit must be nonnegative" if @limit.negative?
   end
 
   # Returns users ordered by overall completion percentage (highest first)
@@ -13,23 +14,23 @@ class UserLeaderboard
     sql = <<~SQL
       SELECT users.*,#{' '}
              COALESCE(completions.count, 0) as completed_count,
-             ROUND(COALESCE(completions.count, 0) * 100.0 / #{total_readings}, 1) as completion_percentage
+             ROUND(COALESCE(completions.count, 0) * 100.0 / :total_readings, 1) as completion_percentage
       FROM users
-      INNER JOIN user_challenge_enrollments uce ON uce.user_id = users.id AND uce.challenge_id = #{challenge.id}
+      INNER JOIN user_challenge_enrollments uce ON uce.user_id = users.id AND uce.challenge_id = :challenge_id
       LEFT JOIN (
         SELECT ur.user_id, COUNT(*) as count
         FROM user_readings ur
         INNER JOIN readings r ON r.id = ur.reading_id
-          AND r.challenge_id = #{challenge.id}
-          AND r.scheduled_date >= '#{challenge.effective_stats_start_date}'
-          AND r.scheduled_date <= '#{challenge.effective_stats_end_date}'
+          AND r.challenge_id = :challenge_id
+          AND r.scheduled_date >= :start_date
+          AND r.scheduled_date <= :end_date
         GROUP BY ur.user_id
       ) completions ON completions.user_id = users.id
       ORDER BY completion_percentage DESC, users.username ASC
-      LIMIT #{limit}
+      LIMIT :limit
     SQL
 
-    User.find_by_sql(sql).map do |user|
+    User.find_by_sql([ sql, query_parameters ]).map do |user|
       user.define_singleton_method(:completed_count) { user[:completed_count].to_i }
       user.define_singleton_method(:completion_percentage) { user[:completion_percentage].to_f }
       user
@@ -44,23 +45,23 @@ class UserLeaderboard
     sql = <<~SQL
       SELECT users.*,#{' '}
              COALESCE(completions.count, 0) as completed_to_date_count,
-             ROUND(COALESCE(completions.count, 0) * 100.0 / #{readings_to_date}, 1) as on_track_percentage
+             ROUND(COALESCE(completions.count, 0) * 100.0 / :readings_to_date, 1) as on_track_percentage
       FROM users
-      INNER JOIN user_challenge_enrollments uce ON uce.user_id = users.id AND uce.challenge_id = #{challenge.id}
+      INNER JOIN user_challenge_enrollments uce ON uce.user_id = users.id AND uce.challenge_id = :challenge_id
       LEFT JOIN (
         SELECT ur.user_id, COUNT(*) as count
         FROM user_readings ur
         INNER JOIN readings r ON r.id = ur.reading_id
-          AND r.challenge_id = #{challenge.id}
-          AND r.scheduled_date >= '#{challenge.effective_stats_start_date}'
-          AND r.scheduled_date <= '#{effective_end}'
+          AND r.challenge_id = :challenge_id
+          AND r.scheduled_date >= :start_date
+          AND r.scheduled_date <= :effective_end
         GROUP BY ur.user_id
       ) completions ON completions.user_id = users.id
       ORDER BY on_track_percentage DESC, users.username ASC
-      LIMIT #{limit}
+      LIMIT :limit
     SQL
 
-    User.find_by_sql(sql).map do |user|
+    User.find_by_sql([ sql, query_parameters ]).map do |user|
       user.define_singleton_method(:completed_to_date_count) { user[:completed_to_date_count].to_i }
       user.define_singleton_method(:on_track_percentage) { user[:on_track_percentage].to_f }
       user
@@ -73,21 +74,21 @@ class UserLeaderboard
       SELECT users.*,#{' '}
              COALESCE(completions.count, 0) as total_completed
       FROM users
-      INNER JOIN user_challenge_enrollments uce ON uce.user_id = users.id AND uce.challenge_id = #{challenge.id}
+      INNER JOIN user_challenge_enrollments uce ON uce.user_id = users.id AND uce.challenge_id = :challenge_id
       LEFT JOIN (
         SELECT ur.user_id, COUNT(*) as count
         FROM user_readings ur
         INNER JOIN readings r ON r.id = ur.reading_id
-          AND r.challenge_id = #{challenge.id}
-          AND r.scheduled_date >= '#{challenge.effective_stats_start_date}'
-          AND r.scheduled_date <= '#{challenge.effective_stats_end_date}'
+          AND r.challenge_id = :challenge_id
+          AND r.scheduled_date >= :start_date
+          AND r.scheduled_date <= :end_date
         GROUP BY ur.user_id
       ) completions ON completions.user_id = users.id
       ORDER BY total_completed DESC, users.username ASC
-      LIMIT #{limit}
+      LIMIT :limit
     SQL
 
-    User.find_by_sql(sql).map do |user|
+    User.find_by_sql([ sql, query_parameters ]).map do |user|
       user.define_singleton_method(:total_completed) { user[:total_completed].to_i }
       user
     end
@@ -105,23 +106,23 @@ class UserLeaderboard
         SELECT#{' '}
           users.id as user_id,
           users.username,
-          '#{effective_end}' as check_date,
+          :effective_end as check_date,
           CASE#{' '}
-            WHEN completed_readings.reading_date = '#{effective_end}' THEN 1#{' '}
+            WHEN completed_readings.reading_date = :effective_end THEN 1#{' '}
             ELSE 0#{' '}
           END as current_streak,
           0 as iteration
         FROM users
-        INNER JOIN user_challenge_enrollments uce ON uce.user_id = users.id AND uce.challenge_id = #{challenge.id}
+        INNER JOIN user_challenge_enrollments uce ON uce.user_id = users.id AND uce.challenge_id = :challenge_id
         LEFT JOIN (
           SELECT ur.user_id, r.scheduled_date as reading_date
           FROM user_readings ur
           INNER JOIN readings r ON r.id = ur.reading_id#{' '}
-          WHERE r.challenge_id = #{challenge.id}#{' '}
-            AND r.scheduled_date >= '#{challenge.effective_stats_start_date}'
-            AND r.scheduled_date <= '#{effective_end}'
+          WHERE r.challenge_id = :challenge_id#{' '}
+            AND r.scheduled_date >= :start_date
+            AND r.scheduled_date <= :effective_end
         ) completed_readings ON completed_readings.user_id = users.id#{' '}
-                              AND completed_readings.reading_date = '#{effective_end}'
+                              AND completed_readings.reading_date = :effective_end
       #{'  '}
         UNION ALL
       #{'  '}
@@ -142,12 +143,12 @@ class UserLeaderboard
           SELECT ur.user_id, r.scheduled_date as reading_date
           FROM user_readings ur
           INNER JOIN readings r ON r.id = ur.reading_id#{' '}
-          WHERE r.challenge_id = #{challenge.id}
-            AND r.scheduled_date >= '#{challenge.effective_stats_start_date}'
-            AND r.scheduled_date <= '#{effective_end}'
+          WHERE r.challenge_id = :challenge_id
+            AND r.scheduled_date >= :start_date
+            AND r.scheduled_date <= :effective_end
         ) cr ON cr.user_id = sc.user_id AND cr.reading_date = date(sc.check_date, '-1 day')
         WHERE sc.current_streak > 0#{' '}
-          AND date(sc.check_date, '-1 day') >= '#{challenge.effective_stats_start_date}'
+          AND date(sc.check_date, '-1 day') >= :start_date
           AND sc.iteration < 365  -- Prevent infinite recursion
       ),
       user_max_streaks AS (
@@ -160,13 +161,13 @@ class UserLeaderboard
       )
       SELECT users.*, COALESCE(ums.current_streak, 0) as current_streak
       FROM users
-      INNER JOIN user_challenge_enrollments uce ON uce.user_id = users.id AND uce.challenge_id = #{challenge.id}
+      INNER JOIN user_challenge_enrollments uce ON uce.user_id = users.id AND uce.challenge_id = :challenge_id
       LEFT JOIN user_max_streaks ums ON ums.user_id = users.id
       ORDER BY current_streak DESC, users.username ASC
-      LIMIT #{limit}
+      LIMIT :limit
     SQL
 
-    User.find_by_sql(sql).map do |user|
+    User.find_by_sql([ sql, query_parameters ]).map do |user|
       user.define_singleton_method(:current_streak) { user[:current_streak].to_i }
       user
     end
@@ -180,12 +181,19 @@ class UserLeaderboard
       .group("users.id")
       .select("users.*",
               "MAX(user_readings.completed_on) as last_reading_date",
-              "COUNT(CASE WHEN readings.challenge_id = #{challenge.id} THEN 1 END) as total_completed")
+              "COUNT(user_readings.id) as total_completed")
       .order("last_reading_date DESC, users.username ASC")
       .limit(limit)
   end
 
   private
+
+  def query_parameters
+    { challenge_id: challenge.id, start_date: challenge.effective_stats_start_date,
+      end_date: challenge.effective_stats_end_date,
+      effective_end: [ challenge.effective_stats_end_date, current_date_in_challenge_timezone ].min,
+      total_readings: total_readings, readings_to_date: readings_to_date, limit: limit }
+  end
 
   def enrolled_users
     @enrolled_users ||= User.joins(:user_challenge_enrollments)

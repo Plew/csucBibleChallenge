@@ -60,6 +60,13 @@ RSpec.describe "Manage::Schedules", type: :request do
       log_in_as(creator)
     end
 
+    it "rejects an empty weekday selection without changing the saved schedule" do
+      patch challenge_manage_schedule_path(challenge), params: { challenge: { reading_days: [ "" ] } }
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(challenge.reload.skip_days_of_week_list).to eq([])
+      expect(readings.map { |reading| reading.reload.scheduled_date }).to eq((0..3).map { |day| start_date + day })
+    end
+
     it "updates chapters_per_day and automatically reschedules readings" do
       patch challenge_manage_schedule_path(challenge), params: {
         challenge: {

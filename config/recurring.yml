@@ -13,12 +13,21 @@ staging:
   # No recurring jobs in staging to prevent emails and other automated tasks
 
 production:
+  dispatch_notifications:
+    class: DispatchNotificationsJob
+    schedule: every minute
   daily_challenge_summary:
     class: DailyChallengeSummaryJob
     schedule: at 6am every day
   send_daily_reading_emails:
     class: SendDailyReadingEmailsJob
     schedule: every hour
+  process_streak_freezes:
+    class: ProcessStreakFreezesJob
+    schedule: every hour at minute 5
+  send_habit_reminders:
+    class: SendHabitRemindersJob
+    schedule: every hour at minute 15
   remove_inactive_users_from_groups:
     class: RemoveInactiveUsersFromGroupsJob
     schedule: at 3am every day

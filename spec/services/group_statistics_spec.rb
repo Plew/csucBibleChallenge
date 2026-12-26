@@ -50,6 +50,19 @@ RSpec.describe GroupStatistics, type: :service do
     end
   end
 
+  describe "batched weekly check-ins" do
+    it "requires every chapter and keeps dates separate" do
+      extra = create(:reading, challenge: challenge, scheduled_date: readings.first.scheduled_date)
+      create(:user_reading, user: users.first, reading: readings.first)
+      create(:user_reading, user: users.second, reading: readings.last)
+      percentages = subject.check_in_percentages(readings.first.scheduled_date..readings.last.scheduled_date)
+      expect(percentages[readings.first.scheduled_date]).to eq(0)
+      expect(percentages[readings.last.scheduled_date]).to eq(33)
+      create(:user_reading, user: users.first, reading: extra)
+      expect(subject.check_in_percentage(readings.first.scheduled_date)).to eq(33)
+    end
+  end
+
   describe '#longest_group_streak' do
     it 'returns 0 if no day all completed' do
       expect(subject.longest_group_streak).to eq(0)
@@ -156,10 +169,11 @@ RSpec.describe GroupStatistics, type: :service do
         users.each { |user| create(:user_reading, user: user, reading: reading, completed_on: reading.scheduled_date) }
       end
 
-      # Expect batch_percentages to be called (not individual calculations)
-      expect(OnScheduleStatistic).to receive(:batch_percentages).with(
+      # Expect ReadingCreditStatistics to be called once in batch (not per-user)
+      expect(ReadingCreditStatistics).to receive(:new).with(
+        challenge,
         match_array(users.map(&:id)),
-        challenge
+        nil
       ).and_call_original
 
       subject.on_schedule_percentage

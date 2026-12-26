@@ -19,9 +19,18 @@ class Profile::EmailPreferencesController < Profile::BaseController
 
   def email_preferences_params
     if params[:user].present?
-      params.require(:user).permit(:daily_email, :daily_email_hour)
+      params.require(:user).permit(
+        :daily_email,
+        :daily_email_hour,
+        :timezone,
+        :streak_reminder_email,
+        :streak_reminder_push,
+        :group_reminder_email,
+        :group_reminder_push,
+        :smart_reminder_enabled,
+        :evening_reminder_hour
+      )
     else
-      # When checkbox is unchecked and no user params sent, set daily_email to false
       ActionController::Parameters.new({ daily_email: false }).permit(:daily_email, :daily_email_hour)
     end
   end

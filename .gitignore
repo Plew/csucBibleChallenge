@@ -42,6 +42,10 @@
 
 /node_modules
 
+# Python harness bytecode
+__pycache__/
+*.pyc
+
 .DS_Store
 
 /context

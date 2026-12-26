@@ -160,11 +160,14 @@
           sorted_enrollments = enrollments
         end
       %>
+      <% preload_user_flair_data(sorted_enrollments.map(&:user), group.challenge) %>
       <% sorted_enrollments.each do |enrollment| %>
         <li class="list-row flex items-center gap-3 py-2 px-2">
           <div><%= avatar_image_tag(enrollment.user, :tiny, class: 'size-10 rounded-full') %></div>
           <div class="flex-1 min-w-0">
-            <div class="truncate text-sm font-medium mb-1"><%= enrollment.user.username %></div>
+            <div class="truncate text-sm font-medium mb-1">
+              <%= user_with_flair(enrollment.user, group.challenge, streak: member_streak(enrollment.user)) %>
+            </div>
             <% if has_active_sprint? %>
               <!-- Sprint graph (shown by default) -->
               <div class="sprint-graph">

@@ -34,6 +34,14 @@ class User < ApplicationRecord
   has_many :sent_pokes, class_name: "Poke", foreign_key: :poker_id, dependent: :destroy
   has_many :received_pokes, class_name: "Poke", foreign_key: :pokee_id, dependent: :destroy
   has_many :campus_connections, dependent: :destroy
+  has_many :streak_freezes, dependent: :destroy
+
+  has_many :sso_identities, dependent: :destroy
+  has_many :notification_deliveries, dependent: :destroy
+  has_many :email_login_tokens, dependent: :destroy
+  has_many :verse_messages, dependent: :destroy
+  has_many :group_messages, dependent: :destroy
+  before_update :revoke_sessions_on_password_change
 
   attr_accessor :current_password, :skip_current_password_validation
 
@@ -44,6 +52,8 @@ class User < ApplicationRecord
   validates :password, presence: true, length: { minimum: 6 }, if: -> { new_record? || !password.nil? }
   validates :version, inclusion: { in: VALID_VERSIONS, message: "must be a valid Bible version" }
   validates :daily_email_hour, inclusion: { in: 0..23, message: "must be between 0 and 23" }, allow_nil: true
+  validates :evening_reminder_hour, inclusion: { in: 0..23, message: "must be between 0 and 23" }, allow_nil: true
+  validates :timezone, inclusion: { in: ActiveSupport::TimeZone.all.map(&:name), message: "%{value} is not a valid timezone" }, allow_blank: true
   validate :avatar_content_type_allowed
   validates :current_password, presence: true, if: :password_being_updated_and_not_resetting?
   validate :current_password_correct, if: :password_being_updated_and_not_resetting?
@@ -51,6 +61,39 @@ class User < ApplicationRecord
   def set_default_version
     self.version ||= "ESV"
     self.daily_email_hour ||= 6
+    self.evening_reminder_hour ||= 20
+  end
+
+  def effective_timezone(challenge = nil)
+    timezone.presence || challenge&.timezone.presence || "Eastern Time (US & Canada)"
+  end
+
+  def equipped_badge(challenge = nil)
+    return nil if equipped_badge_key.blank?
+
+    badge = BadgeCatalog.find(equipped_badge_key)
+    return nil unless badge
+
+    if challenge
+      return nil unless user_badges.exists?(challenge_id: challenge.id, badge_key: badge.key)
+    else
+      return nil unless user_badges.exists?(badge_key: badge.key)
+    end
+
+    badge
+  end
+
+  # Returns the user's most common check-in hour (0..23) in their effective timezone
+  # based on their last 14 readings, or nil if fewer than 3 readings exist.
+  def typical_reading_hour(challenge = nil)
+    tz = ActiveSupport::TimeZone[effective_timezone(challenge)] || Time.zone
+    scope = user_readings.order(created_at: :desc).limit(14)
+    scope = scope.joins(:reading).where(readings: { challenge_id: challenge.id }) if challenge
+    timestamps = scope.pluck(:created_at)
+    return nil if timestamps.size < 3
+
+    hours = timestamps.map { |t| t.in_time_zone(tz).hour }
+    hours.tally.max_by { |_hour, count| count }&.first
   end
 
   scope :wants_daily_email, -> { where(daily_email: true) }
@@ -110,6 +153,12 @@ class User < ApplicationRecord
   end
 
   private
+
+  def revoke_sessions_on_password_change
+    return unless will_save_change_to_password_digest?
+    self.session_version += 1
+    push_subscriptions.destroy_all
+  end
 
   ALLOWED_AVATAR_TYPES = %w[image/png image/jpeg image/gif image/webp].freeze
 

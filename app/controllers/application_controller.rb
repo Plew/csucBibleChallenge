@@ -45,13 +45,14 @@ class ApplicationController < ActionController::Base
     I18n.available_locales.map(&:to_s).include?(parsed_locale) ? parsed_locale : nil
   end
 
-  # Placeholder for current_user
-  # In a real app, this would involve session management (e.g., session[:user_id])
   def current_user
-    # For now, simulate a logged-in user if a user exists in the DB
-    # Or, more simply, track via a session variable after login.
-    # This is a VERY basic placeholder for demonstration.
-    @current_user ||= User.find_by(id: session[:user_id]) if session[:user_id]
+    return @current_user if defined?(@current_user)
+    user = User.find_by(id: session[:user_id]) if session[:user_id]
+    @current_user = user if user && session[:session_version].to_i == user.session_version
+  end
+
+  def authorized_readings
+    Reading.where(challenge_id: current_user.user_challenge_enrollments.select(:challenge_id))
   end
 
   def logged_in?
@@ -59,21 +60,36 @@ class ApplicationController < ActionController::Base
   end
 
   def log_in(user)
-    session[:user_id] = user.id # Basic session-based login
+    detach_push_device if session[:user_id].present? && session[:user_id] != user.id
+    retained = session.to_hash.slice("active_challenge_id", "embedded", "sso_return_to", "user_return_to",
+      "pending_reading_id", "pending_reading_date", "group_invitation_token", "challenge_invitation_token", "pending_challenge_id")
+    reset_session
+    retained.each { |key, value| session[key] = value }
+    session[:user_id] = user.id
+    session[:session_version] = user.session_version
     @current_user = user
   end
 
+  def detach_push_device
+    token = cookies.encrypted[:push_device_token]
+    PushSubscription.where(device_token: token).destroy_all if token.present?
+  end
+
   def log_out
-    session.delete(:user_id)
-    session.delete(:active_challenge_id)
-    session.delete(:embedded)
+    detach_push_device
+    reset_session
     @current_user = nil
     @current_active_challenge = nil
   end
 
   def require_login
     unless logged_in?
-      session[:user_return_to] = request.fullpath if request.get?
+      if request.get?
+        session[:user_return_to] = request.fullpath
+      elsif controller_name == "user_readings" && params[:reading_id].present?
+        session[:pending_reading_id] = params[:reading_id].to_i
+        session[:pending_reading_date] = params[:date].to_s if params[:date].present?
+      end
       redirect_to new_user_session_path, notice: "Please sign in to continue."
     end
   end

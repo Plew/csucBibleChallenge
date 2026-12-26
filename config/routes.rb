@@ -100,6 +100,7 @@ Rails.application.routes.draw do
       root "dashboard#index", as: :dashboard
       get "danger", to: "danger#show", as: :danger
       delete "danger", to: "danger#destroy"
+      resources :notifications, only: [ :new, :create ]
       resource :settings, only: [ :edit, :update ], controller: "settings"
       resource :schedule, only: [ :edit, :update ], controller: "schedules"
       resource :api_access, only: [ :show ], controller: "api_access" do
@@ -230,12 +231,14 @@ Rails.application.routes.draw do
 
   get "badges", to: "badges#index", as: :badges
   get "badges/:badge_key", to: "badges#show", as: :badge
+  patch "badges/:badge_key/equip", to: "badges#equip", as: :equip_badge
 
   resources :user_readings, only: [ :create ]
   resources :push_subscriptions, only: [ :create ] do
     collection do
       delete :destroy
       post :test
+      get :csrf
     end
   end
 

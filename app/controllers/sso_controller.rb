@@ -18,7 +18,11 @@ class SsoController < ApplicationController
 
     # Look up campus connection to use campus-specific secret if paired
     connection = find_campus_connection_for(token)
-    secret = connection&.sso_secret.presence || sso_secret
+    secret = connection ? connection.sso_secret : sso_secret
+    if secret.blank? || (provider_hint(token).present? && connection.nil?)
+      redirect_to new_user_session_path, alert: "SSO provider is not configured or approved."
+      return
+    end
 
     result = decode_jwt(token, secret)
 
@@ -38,15 +42,14 @@ class SsoController < ApplicationController
       return
     end
 
-    user = find_or_create_sso_user(payload)
+    user = resolve_sso_user(payload, connection)
+    unless user
+      redirect_to new_user_session_path, alert: "Sign in to your existing account, then launch Campus Hub again to link it."
+      return
+    end
 
     # Auto-enroll in challenge if challenge_id or invitation_token is provided, or fallback to paired campus challenge
-    challenge_identifier = payload["challenge_id"] ||
-                           params[:challenge_id] ||
-                           payload["invitation_token"] ||
-                           params[:invitation_token] ||
-                           connection&.challenge_id
-
+    challenge_identifier = connection ? connection.challenge_id : (payload["challenge_id"] || payload["invitation_token"])
     enroll_user_in_challenge(user, challenge_identifier) if challenge_identifier.present?
 
     # Set embedded mode if requested in params or JWT payload
@@ -73,7 +76,12 @@ class SsoController < ApplicationController
   # Outbound SSO: csucBibleChallenge generates a JWT token and redirects back to parent app
   # GET /auth/sso/authorize or GET /auth/sso
   def authorize
-    return_to = params[:return_to] || root_url
+    return_to = params[:return_to].to_s
+    connection = CampusConnection.approved.find_by(callback_url: return_to)
+    unless connection && CampusConnection.https_url(return_to)
+      head :bad_request
+      return
+    end
 
     if logged_in?
       payload = {
@@ -82,11 +90,12 @@ class SsoController < ApplicationController
         name: current_user.username.presence || current_user.email.split("@").first,
         role: current_user.try(:role) || "member",
         iat: Time.current.to_i,
-        exp: (Time.current + 1.hour).to_i
+        exp: (Time.current + 5.minutes).to_i,
+        aud: connection.hub_url,
+        iss: ENV.fetch("SSO_AUDIENCE", "andgodsaid.org")
       }
 
-      connection = find_campus_connection_by_url(return_to) || find_campus_connection_by_url(params[:hub_url])
-      secret = connection&.sso_secret.presence || sso_secret
+      secret = connection.sso_secret
 
       token = encode_jwt(payload, secret)
       separator = return_to.include?("?") ? "&" : "?"
@@ -102,8 +111,7 @@ class SsoController < ApplicationController
   def sso_secret
     ENV["EXTERNAL_SSO_SECRET"].presence ||
       Rails.application.credentials.dig(:sso, :secret) ||
-      Rails.application.credentials.dig(:external_sso_secret) ||
-      "test_sso_secret_key_12345"
+      Rails.application.credentials.dig(:external_sso_secret)
   end
 
   def extract_token
@@ -123,64 +131,45 @@ class SsoController < ApplicationController
     parsed.is_a?(Hash) ? parsed : {}
   end
 
-  def find_campus_connection_for(token)
-    unverified = peek_jwt_payload(token)
-
-    candidate_urls = [
-      unverified["campus_url"],
-      unverified["hub_url"],
-      unverified["iss"],
-      params[:hub_url],
-      params[:campus_url],
-      request.headers["Origin"],
-      (URI.parse(request.headers["Referer"]).origin rescue nil)
-    ].compact.map { |u| u.to_s.strip.sub(%r{/+\z}, "") }.reject(&:blank?)
-
-    return nil if candidate_urls.empty?
-
-    CampusConnection.where("LOWER(hub_url) IN (?)", candidate_urls.map(&:downcase)).first
+  def provider_hint(token)
+    payload = peek_jwt_payload(token)
+    payload["campus_url"].presence || payload["hub_url"].presence || payload["iss"].presence
   end
 
-  def find_campus_connection_by_url(url)
-    return nil if url.blank?
-    parsed_origin = URI.parse(url).origin rescue nil
-    candidate = (parsed_origin || url).to_s.strip.sub(%r{/+\z}, "")
-    CampusConnection.find_by("LOWER(hub_url) = ?", candidate.downcase)
+  def find_campus_connection_for(token)
+    origin = CampusConnection.origin(provider_hint(token))
+    CampusConnection.approved.find_by(hub_url: origin) if origin
   end
 
   def encode_jwt(payload, secret)
-    header = Base64.urlsafe_encode64({ alg: "HS256", typ: "JWT" }.to_json, padding: false)
-    body = Base64.urlsafe_encode64(payload.to_json, padding: false)
-    sig = Base64.urlsafe_encode64(OpenSSL::HMAC.digest("sha256", secret, "#{header}.#{body}"), padding: false)
-    "#{header}.#{body}.#{sig}"
+    JWT.encode(payload, secret, "HS256")
   end
 
   def decode_jwt(token, secret)
-    parts = token.to_s.strip.split(".")
-    return nil unless parts.length == 3
-
-    header_raw = Base64.urlsafe_decode64(parts[0]) rescue nil
-    payload_raw = Base64.urlsafe_decode64(parts[1]) rescue nil
-    return nil unless header_raw && payload_raw
-
-    header = JSON.parse(header_raw) rescue nil
-    return nil unless header.is_a?(Hash) && header["alg"] == "HS256"
-
-    expected_sig = Base64.urlsafe_encode64(
-      OpenSSL::HMAC.digest("sha256", secret, "#{parts[0]}.#{parts[1]}"),
-      padding: false
-    )
-
-    return nil unless Rack::Utils.secure_compare(expected_sig, parts[2])
-
-    payload = JSON.parse(payload_raw) rescue nil
-    return nil unless payload.is_a?(Hash)
-
-    if payload["exp"] && Time.current.to_i > payload["exp"].to_i
-      return :expired
-    end
-
+    payload, = JWT.decode(token, secret, true, algorithms: [ "HS256" ],
+      verify_aud: true, aud: ENV.fetch("SSO_AUDIENCE", "andgodsaid.org"), required_claims: [ "exp", "aud" ])
+    return nil unless payload["exp"].is_a?(Numeric) && payload["exp"] <= 1.hour.from_now.to_i + 60
     payload
+  rescue JWT::ExpiredSignature
+    :expired
+  rescue JWT::DecodeError, ArgumentError
+    nil
+  end
+
+  def resolve_sso_user(payload, connection)
+    return find_or_create_sso_user(payload) unless connection
+    subject = payload["sub"].to_s
+    return nil if subject.blank? || subject.length > 255
+    identity = connection.sso_identities.find_by(subject: subject)
+    return identity.user if identity
+
+    User.transaction do
+      existing = User.find_by("LOWER(email) = ?", payload["email"].to_s.strip.downcase)
+      return nil if existing && current_user != existing
+      user = existing || find_or_create_sso_user(payload)
+      connection.sso_identities.create!(subject: subject, user: user)
+      user
+    end
   end
 
   def find_or_create_sso_user(payload)
@@ -222,7 +211,7 @@ class SsoController < ApplicationController
   def sanitize_return_to(path)
     return reading_path if path.blank?
     # Ensure local path only (no schema, no double slash for protocol-relative URLs)
-    if path.start_with?("/") && !path.start_with?("//")
+    if path.start_with?("/") && !path.start_with?("//") && !path.match?(/[\\\r\n]/)
       path
     else
       reading_path

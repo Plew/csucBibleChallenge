@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 class SendPokeNotificationJob < ApplicationJob
   queue_as :default
 
@@ -9,30 +11,13 @@ class SendPokeNotificationJob < ApplicationJob
     pokee = poke.pokee
     return unless poker && pokee
 
-    subscriptions = pokee.push_subscriptions
-    return if subscriptions.empty?
-
-    title = I18n.t("pokes.notification", username: poker.username)
-    body = poke.challenge.title
-
-    vapid = {
-      subject: Rails.application.config.webpush.vapid_subject || "mailto:admin@andgodsaid.org",
-      public_key: Rails.application.config.webpush.vapid_public_key,
-      private_key: Rails.application.config.webpush.vapid_private_key
-    }
-
-    subscriptions.find_each do |subscription|
-      WebPush.payload_send(
-        message: { title: title, options: { body: body, icon: "/icons/icon-192x192.png?v=3", badge: "/icons/icon-48x48.png?v=3", data: { path: "/" } } }.to_json,
-        endpoint: subscription.endpoint,
-        p256dh: subscription.p256dh_key,
-        auth: subscription.auth_key,
-        vapid: vapid
-      )
-    rescue WebPush::ExpiredSubscription
-      subscription.destroy
-    rescue WebPush::Error => e
-      Rails.logger.warn("Web push failed for subscription #{subscription.id}: #{e.message}")
-    end
+    NotificationDelivery.push(
+      user: pokee, challenge: poke.challenge, kind: "poke", key: poke.id,
+      expires_at: poke.poked_on.in_time_zone(poke.challenge.timezone).end_of_day,
+      title: I18n.t("pokes.notification", username: poker.username),
+      body: poke.challenge.title,
+      path: Rails.application.routes.url_helpers.reading_path(challenge_id: poke.challenge_id, date: poke.poked_on),
+      tag: "poke-#{poke.challenge_id}-#{poke.poked_on}"
+    )
   end
 end

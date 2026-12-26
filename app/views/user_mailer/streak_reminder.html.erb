@@ -1,0 +1,18 @@
+<div style="font-family: system-ui, -apple-system, sans-serif; max-width: 540px; margin: 0 auto; padding: 24px; color: #2c3028;">
+  <h2 style="margin-top: 0;">🔥 Don't lose your <%= @streak %>-day reading streak!</h2>
+  <p>Hi <%= @user.username %>,</p>
+  <p>
+    You've built a <strong><%= @streak %>-day reading streak</strong> in <strong><%= @challenge.title %></strong>!
+    Take a few minutes before midnight to read today's scheduled passage: <strong><%= @reading_title %></strong>.
+  </p>
+  <p style="margin: 24px 0;">
+    <a href="<%= reading_url %>" style="background-color: #6B7558; color: #ffffff; padding: 12px 24px; border-radius: 9999px; text-decoration: none; font-weight: bold; display: inline-block;">
+      Read <%= @reading_title %> Now &rarr;
+    </a>
+  </p>
+  <p style="font-size: 12px; color: #6b7280; margin-top: 32px;">
+    You can adjust your reminder times or turn off streak emails anytime in your
+    <a href="<%= edit_profile_email_preferences_url %>">Notification Preferences</a>.
+  </p>
+</div>
+

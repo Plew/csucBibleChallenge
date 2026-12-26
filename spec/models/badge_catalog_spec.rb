@@ -29,8 +29,7 @@ RSpec.describe BadgeCatalog do
   describe ".by_category" do
     it "returns badges for a category" do
       streaks = BadgeCatalog.by_category("streak")
-      expect(streaks.size).to eq(3)
-      expect(streaks.map(&:key)).to contain_exactly("streak_7", "streak_30", "streak_50")
+      expect(streaks.map(&:key)).to include("streak_7", "streak_30", "streak_50", "clockwork", "atomic_clock", "unfrozen_14", "saved_by_grace")
     end
   end
 

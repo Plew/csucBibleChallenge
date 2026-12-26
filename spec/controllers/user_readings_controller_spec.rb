@@ -1,72 +1,64 @@
 require 'rails_helper'
 
 RSpec.describe UserReadingsController, type: :controller do
-  # Freeze time to 2024-06-15 12:00 UTC.
-  # Worldwide window: Jun 14 (UTC-12) to Jun 16 (UTC+14)
-  around do |example|
-    travel_to(Time.utc(2024, 6, 15, 12, 0, 0)) { example.run }
-  end
+  before { travel_to(Time.utc(2026, 9, 25, 11)) }
+  after { travel_back }
 
   let(:user) { create(:user) }
-  let(:challenge) { create(:challenge, start_date: Date.new(2024, 6, 1), end_date: Date.new(2024, 6, 30), timezone: 'Berlin') }
+  let(:challenge) { create(:challenge, start_date: Date.new(2026, 1, 1), end_date: Date.new(2026, 12, 31), timezone: 'Eastern Time (US & Canada)') }
 
   before do
     session[:user_id] = user.id
     create(:user_challenge_enrollment, user: user, challenge: challenge)
   end
 
-  describe 'POST #create' do
-    context 'when scheduled_date is today in UTC (within worldwide window)' do
-      let(:reading) { create(:reading, challenge: challenge, book_number: 40, chapter_number: 1, scheduled_date: Date.new(2024, 6, 15)) }
+  { 'early' => 10, 'on time' => 0, 'late' => -1 }.each do |timing, offset|
+    it "records #{timing} reading on the actual date, ignoring client-supplied completion dates" do
+      today = Time.current.in_time_zone(challenge.timezone).to_date
+      reading = create(:reading, challenge: challenge, scheduled_date: today + offset)
+      expect {
+        post :create, params: { reading_id: reading.id, date: reading.scheduled_date, completed_on: reading.scheduled_date }
+      }.to change(UserReading, :count).by(1)
+      expect(user.user_readings.find_by!(reading: reading).completed_on).to eq(today)
+      expect(UserStatistics.new(user, challenge).completion_rate).to eq(offset.positive? ? 0 : 100)
+      expect(OnScheduleStatistic.new(user, challenge).percentage).to eq(offset.zero? ? 100 : 0)
+      expect(response).to redirect_to(reading_path(date: reading.scheduled_date))
+    end
+  end
 
-      it 'creates a user reading with completed_on = scheduled_date' do
-        expect {
-          post :create, params: { reading_id: reading.id }
-        }.to change(UserReading, :count).by(1)
-
-        expect(UserReading.last.completed_on).to eq(Date.new(2024, 6, 15))
-        expect(response).to redirect_to(reading_path)
+  [ [ Time.utc(2026, 9, 25, 3, 59, 59), Date.new(2026, 9, 24) ],
+    [ Time.utc(2026, 9, 25, 4), Date.new(2026, 9, 25) ],
+    [ Time.utc(2026, 1, 25, 4, 59, 59), Date.new(2026, 1, 24) ],
+    [ Time.utc(2026, 1, 25, 5), Date.new(2026, 1, 25) ],
+    [ Time.utc(2026, 3, 8, 7), Date.new(2026, 3, 8) ],
+    [ Time.utc(2026, 11, 1, 6), Date.new(2026, 11, 1) ] ].each do |instant, local_date|
+    it "uses the Eastern date at #{instant.iso8601}" do
+      travel_to(instant) do
+        reading = create(:reading, challenge: challenge, scheduled_date: local_date)
+        post :create, params: { reading_id: reading.id }
+        expect(user.user_readings.find_by!(reading: reading).completed_on).to eq(local_date)
+        expect(OnScheduleStatistic.new(user, challenge).percentage).to eq(100)
       end
     end
+  end
 
-    context 'when scheduled_date is tomorrow UTC (UTC+14 case, within worldwide window)' do
-      let(:reading) { create(:reading, challenge: challenge, book_number: 40, chapter_number: 2, scheduled_date: Date.new(2024, 6, 16)) }
-
-      it 'creates a user reading with completed_on = scheduled_date' do
-        expect {
-          post :create, params: { reading_id: reading.id }
-        }.to change(UserReading, :count).by(1)
-
-        expect(UserReading.last.completed_on).to eq(Date.new(2024, 6, 16))
-        expect(response).to redirect_to(reading_path)
-      end
+  it 'uses the challenge timezone even when the application timezone differs' do
+    challenge.update!(timezone: 'Pacific Time (US & Canada)')
+    travel_to(Time.utc(2026, 9, 25, 5)) do
+      reading = create(:reading, challenge: challenge, scheduled_date: Date.new(2026, 9, 24))
+      post :create, params: { reading_id: reading.id }
+      expect(user.user_readings.find_by!(reading: reading).completed_on).to eq(Date.new(2026, 9, 24))
     end
+  end
 
-    context 'when scheduled_date is truly future (beyond worldwide window)' do
-      let(:reading) { create(:reading, challenge: challenge, book_number: 40, chapter_number: 3, scheduled_date: Date.new(2024, 6, 17)) }
-
-      it 'rejects the request with a future date error' do
-        expect {
-          post :create, params: { reading_id: reading.id }
-        }.not_to change(UserReading, :count)
-
-        expect(flash[:alert]).to include('Cannot mark readings for future dates')
-        expect(response).to redirect_to(reading_path)
-      end
-    end
-
-    context 'when scheduled_date is in the past (late completion)' do
-      let(:reading) { create(:reading, challenge: challenge, book_number: 40, chapter_number: 4, scheduled_date: Date.new(2024, 6, 14)) }
-
-      it 'creates a user reading with completed_on = current date in challenge timezone' do
-        expect {
-          post :create, params: { reading_id: reading.id }
-        }.to change(UserReading, :count).by(1)
-
-        expected_date = Time.current.in_time_zone('Berlin').to_date
-        expect(UserReading.last.completed_on).to eq(expected_date)
-        expect(response).to redirect_to(reading_path)
-      end
+  it 'does not rewrite an earlier check-in when submitted again on its scheduled day' do
+    reading = create(:reading, challenge: challenge, scheduled_date: Date.new(2026, 9, 26))
+    post :create, params: { reading_id: reading.id }
+    original = user.user_readings.find_by!(reading: reading).attributes
+    travel_to(Time.utc(2026, 9, 26, 12)) do
+      expect { post :create, params: { reading_id: reading.id } }.not_to change(UserReading, :count)
+      expect(user.user_readings.find_by!(reading: reading).attributes).to eq(original)
+      expect(OnScheduleStatistic.new(user, challenge).percentage).to eq(0)
     end
   end
 end

@@ -14,6 +14,31 @@ class SessionsController < ApplicationController
       log_in user
       session.delete(:embedded) unless session[:sso_return_to].present? || params[:embed].present?
 
+      # Check for pending reading check-in that was interrupted by an expired session
+      if session[:pending_reading_id].present?
+        pending_reading_id = session.delete(:pending_reading_id)
+        pending_date = session.delete(:pending_reading_date)
+        reading = Reading.find_by(id: pending_reading_id)
+        if reading && reading.challenge&.timezone.present? && user.challenges.include?(reading.challenge)
+          completed_on = Time.current.in_time_zone(reading.challenge.timezone).to_date
+          unless user.user_readings.exists?(reading_id: reading.id)
+            ur = user.user_readings.build(reading: reading, completed_on: completed_on)
+            if ur.save
+              begin
+                ProcessReadingCompletionJob.perform_later(ur.id)
+              rescue StandardError => e
+                Rails.logger.error("reading_effects_pending completion_id=#{ur.id} error=#{e.class}")
+              end
+              chapter_title = "#{helpers.book_number_to_name(reading.book_number)} #{reading.chapter_number}"
+              flash[:notice] = "Signed in and marked #{chapter_title} as read!"
+            end
+          end
+          set_active_challenge(reading.challenge)
+          redirect_to pending_date.present? ? reading_path(date: pending_date) : reading_path
+          return
+        end
+      end
+
       # Check for pending SSO return
       if session[:sso_return_to].present?
         return_to = session.delete(:sso_return_to)

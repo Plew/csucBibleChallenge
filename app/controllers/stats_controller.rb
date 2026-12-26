@@ -61,7 +61,7 @@ class StatsController < ApplicationController
 
     cache_key = "stats/top_readers/#{challenge.id}"
 
-    Rails.cache.fetch(cache_key, expires_in: CACHE_EXPIRATION) do
+    Rails.cache.fetch(cache_key, expires_in: CACHE_EXPIRATION, race_condition_ttl: 5.seconds) do
       TopReadersStatistics.call(challenge: challenge)
     end
   end
@@ -69,7 +69,7 @@ class StatsController < ApplicationController
   def cached_participant_count(challenge)
     return 0 unless challenge
 
-    Rails.cache.fetch("stats/participant_count/#{challenge.id}", expires_in: CACHE_EXPIRATION) do
+    Rails.cache.fetch("stats/participant_count/#{challenge.id}", expires_in: CACHE_EXPIRATION, race_condition_ttl: 5.seconds) do
       challenge.users.count
     end
   end
@@ -79,7 +79,7 @@ class StatsController < ApplicationController
 
     cache_key = "stats/top_groups/#{challenge.id}"
 
-    Rails.cache.fetch(cache_key, expires_in: CACHE_EXPIRATION) do
+    Rails.cache.fetch(cache_key, expires_in: CACHE_EXPIRATION, race_condition_ttl: 5.seconds) do
       TopGroupsStatistics.call(challenge: challenge)
     end
   end
@@ -87,7 +87,7 @@ class StatsController < ApplicationController
   def cached_seven_day_window(challenge)
     return [] unless challenge
 
-    Rails.cache.fetch("stats/seven_day_window/#{challenge.id}", expires_in: CACHE_EXPIRATION) do
+    Rails.cache.fetch("stats/seven_day_window/#{challenge.id}", expires_in: CACHE_EXPIRATION, race_condition_ttl: 5.seconds) do
       SevenDayWindowStatistics.call(challenge: challenge)
     end
   end
@@ -103,11 +103,9 @@ class StatsController < ApplicationController
   def cached_most_liked_verse(challenge)
     return nil unless challenge
 
-    Rails.cache.fetch("stats/most_liked_verse/#{challenge.id}", expires_in: CACHE_EXPIRATION) do
+    Rails.cache.fetch("stats/most_liked_verse/#{challenge.id}", expires_in: CACHE_EXPIRATION, race_condition_ttl: 5.seconds) do
       calculate_most_liked_verse(challenge)
     end
-  rescue Errno::ENOENT
-    calculate_most_liked_verse(challenge)
   end
 
   def calculate_most_liked_verse(challenge)
@@ -210,7 +208,7 @@ class StatsController < ApplicationController
   def cached_challenge_summary_stats(challenge)
     return nil unless challenge
 
-    Rails.cache.fetch("stats/challenge_summary/#{challenge.id}", expires_in: CACHE_EXPIRATION) do
+    Rails.cache.fetch("stats/challenge_summary/#{challenge.id}", expires_in: CACHE_EXPIRATION, race_condition_ttl: 5.seconds) do
       StatsChallengeSummaryStatistics.new(challenge)
     end
   end
@@ -220,7 +218,7 @@ class StatsController < ApplicationController
 
     cache_key = "stats/personal/#{current_user.id}/#{challenge.id}"
 
-    Rails.cache.fetch(cache_key, expires_in: CACHE_EXPIRATION) do
+    Rails.cache.fetch(cache_key, expires_in: CACHE_EXPIRATION, race_condition_ttl: 5.seconds) do
       calculate_personal_stats(current_user, challenge)
     end
   end
@@ -247,26 +245,9 @@ class StatsController < ApplicationController
                          .where(readings: { challenge_id: challenge.id, scheduled_date: eval_range })
     completed_count = completed_query.count
 
-    if scheduled_count.zero?
-      completion_percentage = 0
-    elsif completed_count == scheduled_count
-      completion_percentage = 100
-    else
-      completion_percentage = (completed_count.to_f / scheduled_count * 100).floor
-    end
-
-    # Calculate on-schedule percentage
-    on_schedule_count = completed_query
-                       .where("DATE(user_readings.completed_on) = readings.scheduled_date")
-                       .count
-
-    if completed_count.zero?
-      on_schedule_percentage = 0
-    elsif on_schedule_count == completed_count
-      on_schedule_percentage = 100
-    else
-      on_schedule_percentage = (on_schedule_count.to_f / completed_count * 100).floor
-    end
+    credit = ReadingCreditStatistics.new(challenge, [ user.id ]).by_user_id.fetch(user.id)
+    completion_percentage = credit[:completion_percentage]
+    on_schedule_percentage = credit[:on_schedule_percentage]
 
     {
       chapters_completed: completed_count,
@@ -281,7 +262,7 @@ class StatsController < ApplicationController
 
     current_date_in_tz = Time.current.in_time_zone(challenge.timezone).to_date
 
-    Rails.cache.fetch("stats/current_sprint/#{challenge.id}/#{current_date_in_tz}", expires_in: CACHE_EXPIRATION) do
+    Rails.cache.fetch("stats/current_sprint/#{challenge.id}/#{current_date_in_tz}", expires_in: CACHE_EXPIRATION, race_condition_ttl: 5.seconds) do
       challenge.sprints.find_by("begin_date <= ? AND end_date >= ?", current_date_in_tz, current_date_in_tz)
     end
   end
@@ -291,7 +272,7 @@ class StatsController < ApplicationController
 
     cache_key = "stats/sprint_personal/#{current_user.id}/#{challenge.id}/#{sprint.id}"
 
-    Rails.cache.fetch(cache_key, expires_in: CACHE_EXPIRATION) do
+    Rails.cache.fetch(cache_key, expires_in: CACHE_EXPIRATION, race_condition_ttl: 5.seconds) do
       calculate_sprint_stats(current_user, challenge, sprint)
     end
   end
@@ -312,26 +293,9 @@ class StatsController < ApplicationController
                          .where("readings.scheduled_date <= ?", current_date_in_tz)
     completed_count = completed_query.count
 
-    if scheduled_count.zero?
-      completion_percentage = 0
-    elsif completed_count == scheduled_count
-      completion_percentage = 100
-    else
-      completion_percentage = (completed_count.to_f / scheduled_count * 100).floor
-    end
-
-    # Calculate on-schedule percentage for sprint readings
-    on_schedule_count = completed_query
-                       .where("date(user_readings.created_at) <= readings.scheduled_date")
-                       .count
-
-    if completed_count.zero?
-      on_schedule_percentage = 0
-    elsif on_schedule_count == completed_count
-      on_schedule_percentage = 100
-    else
-      on_schedule_percentage = (on_schedule_count.to_f / completed_count * 100).floor
-    end
+    credit = ReadingCreditStatistics.new(challenge, [ user.id ], sprint.begin_date..sprint.end_date).by_user_id.fetch(user.id)
+    completion_percentage = credit[:completion_percentage]
+    on_schedule_percentage = credit[:on_schedule_percentage]
 
     {
       chapters_completed: completed_count,
@@ -346,38 +310,13 @@ class StatsController < ApplicationController
 
     cache_key = "stats/challenge_graph/#{current_user.id}/#{challenge.id}"
 
-    Rails.cache.fetch(cache_key, expires_in: CACHE_EXPIRATION) do
+    Rails.cache.fetch(cache_key, expires_in: CACHE_EXPIRATION, race_condition_ttl: 5.seconds) do
       calculate_challenge_graph_data(current_user, challenge)
     end
   end
 
   def calculate_challenge_graph_data(user, challenge)
-    challenge_readings = challenge.readings.select(:id, :scheduled_date).index_by(&:id)
-    total_days = challenge_readings.count
-
-    # Get completed readings with their completion dates
-    completed_readings = user.user_readings
-      .where(reading_id: challenge_readings.keys)
-      .pluck(:reading_id, :completed_on)
-
-    # For each completed reading, determine day number and if it was on time
-    completed_days = completed_readings.map do |reading_id, completed_on|
-      reading = challenge_readings[reading_id]
-      day_number = (reading.scheduled_date - challenge.start_date).to_i
-      on_time = (completed_on == reading.scheduled_date)
-
-      { day: day_number, on_time: on_time }
-    end
-
-    current_date_in_tz = Time.current.in_time_zone(challenge.timezone).to_date
-    current_day = (current_date_in_tz - challenge.start_date).to_i
-
-    {
-      total_days: total_days,
-      completed_days: completed_days,
-      start_date: challenge.start_date,
-      current_day: current_day
-    }
+    ReadingHistoryData.call(user, challenge, start_date: challenge.start_date, end_date: challenge.end_date)
   end
 
   def cached_sprint_graph_data(challenge, sprint)
@@ -385,49 +324,19 @@ class StatsController < ApplicationController
 
     cache_key = "stats/sprint_graph/#{current_user.id}/#{challenge.id}/#{sprint.id}"
 
-    Rails.cache.fetch(cache_key, expires_in: CACHE_EXPIRATION) do
+    Rails.cache.fetch(cache_key, expires_in: CACHE_EXPIRATION, race_condition_ttl: 5.seconds) do
       calculate_sprint_graph_data(current_user, challenge, sprint)
     end
   end
 
   def calculate_sprint_graph_data(user, challenge, sprint)
-    # Get readings within the sprint date range
-    sprint_readings = challenge.readings
-      .where("scheduled_date >= ? AND scheduled_date <= ?", sprint.begin_date, sprint.end_date)
-      .select(:id, :scheduled_date)
-      .index_by(&:id)
-
-    total_days = sprint_readings.count
-
-    # Get completed readings within the sprint
-    completed_readings = user.user_readings
-      .where(reading_id: sprint_readings.keys)
-      .pluck(:reading_id, :completed_on)
-
-    # For each completed reading, determine day number (relative to sprint start) and if it was on time
-    completed_days = completed_readings.map do |reading_id, completed_on|
-      reading = sprint_readings[reading_id]
-      day_number = (reading.scheduled_date - sprint.begin_date).to_i
-      on_time = (completed_on == reading.scheduled_date)
-
-      { day: day_number, on_time: on_time }
-    end
-
-    current_date_in_tz = Time.current.in_time_zone(challenge.timezone).to_date
-    current_day = (current_date_in_tz - sprint.begin_date).to_i
-
-    {
-      total_days: total_days,
-      completed_days: completed_days,
-      start_date: sprint.begin_date,
-      current_day: current_day
-    }
+    ReadingHistoryData.call(user, challenge, start_date: sprint.begin_date, end_date: sprint.end_date)
   end
 
   def cached_recent_badges(challenge)
     return [] unless challenge
 
-    Rails.cache.fetch("stats/recent_badges/#{challenge.id}", expires_in: CACHE_EXPIRATION) do
+    Rails.cache.fetch("stats/recent_badges/#{challenge.id}", expires_in: CACHE_EXPIRATION, race_condition_ttl: 5.seconds) do
       UserBadge.where(challenge: challenge)
         .includes(:user)
         .order(created_at: :desc)
@@ -439,7 +348,7 @@ class StatsController < ApplicationController
   def cached_sprints(challenge)
     return [] unless challenge
 
-    Rails.cache.fetch("stats/sprints/#{challenge.id}", expires_in: CACHE_EXPIRATION) do
+    Rails.cache.fetch("stats/sprints/#{challenge.id}", expires_in: CACHE_EXPIRATION, race_condition_ttl: 5.seconds) do
       challenge.sprints.ordered.includes(sprint_winners: { group: :users }).to_a
     end
   end
@@ -448,7 +357,7 @@ class StatsController < ApplicationController
     return [] unless challenge && user
 
     cache_key = "stats/user_badges/#{user.id}/#{challenge.id}"
-    Rails.cache.fetch(cache_key, expires_in: CACHE_EXPIRATION) do
+    Rails.cache.fetch(cache_key, expires_in: CACHE_EXPIRATION, race_condition_ttl: 5.seconds) do
       user.user_badges.where(challenge: challenge).to_a
     end
   end

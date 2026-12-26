@@ -55,30 +55,12 @@ class GroupComponent < ViewComponent::Base
   end
 
   def total_challenge_days
-    @total_challenge_days ||= group.challenge.readings.count
+    @total_challenge_days ||= (group.challenge.end_date - challenge_start_date).to_i + 1
   end
 
   def completed_days_for_user(user)
-    # Get all readings for the challenge with their scheduled dates
-    challenge_readings = group.challenge.readings.select(:id, :scheduled_date).index_by(&:id)
-
-    # Get completed readings with their completion dates
-    completed_readings = user.user_readings
-      .where(reading_id: challenge_readings.keys)
-      .pluck(:reading_id, :completed_on)
-
-    # For each completed reading, determine day number and if it was on time
-    # "On time" means completed_on matches the scheduled_date (both in challenge timezone)
-    completed_readings.map do |reading_id, completed_on|
-      reading = challenge_readings[reading_id]
-      day_number = (reading.scheduled_date - challenge_start_date).to_i
-
-      # Both dates should already be Date objects, so we can compare directly
-      # The scheduled_date is stored as a Date, and completed_on is stored as a Date
-      on_time = (completed_on == reading.scheduled_date)
-
-      { day: day_number, on_time: on_time }
-    end
+    ReadingHistoryData.call(user, group.challenge, start_date: challenge_start_date,
+      end_date: group.challenge.end_date)[:completed_days]
   end
 
   def current_day_number
@@ -96,33 +78,18 @@ class GroupComponent < ViewComponent::Base
 
   def total_sprint_days
     return 0 unless current_sprint
-    challenge_readings = group.challenge.readings
-      .where("scheduled_date >= ? AND scheduled_date <= ?", current_sprint.begin_date, current_sprint.end_date)
-      .count
+    (current_sprint.end_date - current_sprint.begin_date).to_i + 1
   end
 
   def completed_days_for_user_sprint(user)
     return [] unless current_sprint
+    ReadingHistoryData.call(user, group.challenge, start_date: current_sprint.begin_date,
+      end_date: current_sprint.end_date)[:completed_days]
+  end
 
-    # Get readings within the sprint date range
-    sprint_readings = group.challenge.readings
-      .where("scheduled_date >= ? AND scheduled_date <= ?", current_sprint.begin_date, current_sprint.end_date)
-      .select(:id, :scheduled_date)
-      .index_by(&:id)
-
-    # Get completed readings with their completion dates
-    completed_readings = user.user_readings
-      .where(reading_id: sprint_readings.keys)
-      .pluck(:reading_id, :completed_on)
-
-    # For each completed reading, determine day number (relative to sprint start) and if it was on time
-    completed_readings.map do |reading_id, completed_on|
-      reading = sprint_readings[reading_id]
-      day_number = (reading.scheduled_date - sprint_start_date).to_i
-      on_time = (completed_on == reading.scheduled_date)
-
-      { day: day_number, on_time: on_time }
-    end
+  def member_streak(user)
+    @member_streaks ||= StreakService.batch_current_streaks(group.users.pluck(:id), group.challenge)
+    @member_streaks[user.id] || 0
   end
 
   def current_sprint_day_number

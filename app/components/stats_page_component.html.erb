@@ -16,9 +16,11 @@
 
     <!-- Challenge Summary (title + progress bars only) -->
     <% if challenge && challenge_summary_stats %>
-      <div>
-        <%= render StatsChallengeSummaryComponent.new(challenge: challenge, statistics: challenge_summary_stats) %>
-      </div>
+      <% helpers.cache([ "stats/html/summary/v1", challenge.id, I18n.locale ], expires_in: 30.seconds) do %>
+        <div>
+          <%= render StatsChallengeSummaryComponent.new(challenge: challenge, statistics: challenge_summary_stats) %>
+        </div>
+      <% end %>
     <% end %>
 
     <!-- Tab Switcher -->
@@ -30,25 +32,43 @@
     <!-- Community Tab (visible by default) -->
     <div data-stats-tab-target="communityPanel" class="space-y-6">
       <!-- Stats Grid + First Reader + Recent Readers -->
-      <% if challenge_summary_stats %>
-        <div>
-          <%= render Statistics::ChallengeOverviewComponent.new(
-            statistics: challenge_summary_stats,
-            challenge: challenge,
-            recent_readers: challenge_summary_stats.last_10_readers
-          ) %>
-        </div>
+      <% if challenge && challenge_summary_stats %>
+        <% helpers.cache([ "stats/html/overview/v1", challenge.id, I18n.locale ], expires_in: 30.seconds) do %>
+          <div>
+            <%= render Statistics::ChallengeOverviewComponent.new(
+              statistics: challenge_summary_stats,
+              challenge: challenge,
+              recent_readers: challenge_summary_stats.last_10_readers
+            ) %>
+          </div>
+        <% end %>
       <% end %>
 
       <!-- Leaderboard -->
-      <div>
-        <%= render Statistics::TopReadersComponent.new(top_readers_data: top_readers_data) %>
-      </div>
+      <% if challenge %>
+        <% helpers.cache([ "stats/html/top_readers/v1", challenge.id, I18n.locale ], expires_in: 60.seconds) do %>
+          <div>
+            <%= render Statistics::TopReadersComponent.new(top_readers_data: top_readers_data) %>
+          </div>
+        <% end %>
+      <% else %>
+        <div>
+          <%= render Statistics::TopReadersComponent.new(top_readers_data: top_readers_data) %>
+        </div>
+      <% end %>
 
       <!-- Recent Achievements -->
-      <div>
-        <%= render Statistics::RecentBadgesComponent.new(recent_badges: recent_badges) %>
-      </div>
+      <% if challenge %>
+        <% helpers.cache([ "stats/html/recent_badges/v1", challenge.id, I18n.locale ], expires_in: 60.seconds) do %>
+          <div>
+            <%= render Statistics::RecentBadgesComponent.new(recent_badges: recent_badges) %>
+          </div>
+        <% end %>
+      <% else %>
+        <div>
+          <%= render Statistics::RecentBadgesComponent.new(recent_badges: recent_badges) %>
+        </div>
+      <% end %>
 
       <!-- Most Liked Verses Today -->
       <div>
@@ -56,29 +76,43 @@
       </div>
 
       <!-- Group Stats (Top Groups) -->
-      <% if top_groups_data.length > 1 %>
-        <div>
-          <%= render Statistics::TopGroupsComponent.new(top_groups_data: top_groups_data) %>
-        </div>
+      <% if challenge && top_groups_data.length > 1 %>
+        <% helpers.cache([ "stats/html/top_groups/v1", challenge.id, I18n.locale ], expires_in: 60.seconds) do %>
+          <div>
+            <%= render Statistics::TopGroupsComponent.new(top_groups_data: top_groups_data) %>
+          </div>
+        <% end %>
       <% end %>
 
       <!-- Sprint History -->
-      <% if sprints.any? %>
-        <div>
-          <%= render Statistics::SprintsComponent.new(sprints: sprints, current_sprint: current_sprint) %>
-        </div>
+      <% if challenge && sprints.any? %>
+        <% helpers.cache([ "stats/html/sprints/v1", challenge.id, current_sprint&.id, I18n.locale ], expires_in: 60.seconds) do %>
+          <div>
+            <%= render Statistics::SprintsComponent.new(sprints: sprints, current_sprint: current_sprint) %>
+          </div>
+        <% end %>
       <% end %>
 
       <!-- 7 Day Streak -->
-      <div>
-        <%= render SevenDayLeaderboardComponent.new(leaderboard_data: seven_day_leaderboard_data) %>
-      </div>
+      <% if challenge %>
+        <% helpers.cache([ "stats/html/seven_day/v1", challenge.id, I18n.locale ], expires_in: 60.seconds) do %>
+          <div>
+            <%= render SevenDayLeaderboardComponent.new(leaderboard_data: seven_day_leaderboard_data) %>
+          </div>
+        <% end %>
+      <% else %>
+        <div>
+          <%= render SevenDayLeaderboardComponent.new(leaderboard_data: seven_day_leaderboard_data) %>
+        </div>
+      <% end %>
 
       <!-- Perfect Record -->
-      <% if perfect_record_data %>
-        <div>
-          <%= render Statistics::PerfectRecordComponent.new(perfect_record_data: perfect_record_data) %>
-        </div>
+      <% if challenge && perfect_record_data %>
+        <% helpers.cache([ "stats/html/perfect_record/v1", challenge.id, I18n.locale ], expires_in: 5.minutes) do %>
+          <div>
+            <%= render Statistics::PerfectRecordComponent.new(perfect_record_data: perfect_record_data) %>
+          </div>
+        <% end %>
       <% end %>
     </div>
 

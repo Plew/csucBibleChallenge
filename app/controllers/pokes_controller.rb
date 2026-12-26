@@ -2,14 +2,14 @@ class PokesController < ApplicationController
   before_action :require_login
 
   def create
-    @group = Group.find(params[:group_id])
+    @group = current_user.groups.find(params[:group_id])
     challenge = @group.challenge
-    pokee = User.find(params[:pokee_id])
+    pokee = @group.users.find(params[:pokee_id])
 
     today = Time.current.in_time_zone(challenge.timezone)
     today_date = today.to_date
 
-    is_after_9pm = params[:simulate_9pm] == "true" || today.hour >= 21
+    is_after_9pm = today.hour >= 21
 
     unless is_after_9pm
       redirect_to group_path(@group), alert: t("pokes.too_early")
@@ -21,8 +21,8 @@ class PokesController < ApplicationController
       return
     end
 
-    todays_reading = challenge.readings.find_by(scheduled_date: today_date)
-    if todays_reading && pokee.user_readings.exists?(reading_id: todays_reading.id, completed_on: today_date)
+    reading_ids = challenge.readings.where(scheduled_date: today_date).pluck(:id)
+    if reading_ids.empty? || pokee.user_readings.where(reading_id: reading_ids).count == reading_ids.size
       redirect_to group_path(@group), alert: t("pokes.already_read")
       return
     end

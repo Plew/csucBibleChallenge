@@ -23,7 +23,19 @@ Badge.new(key: "verse_lover", category: "social", icon: "heart", threshold: 20, 
     Badge.new(key: "love_is_not_cheap", category: "fun", icon: "diamond", threshold: 5, check_type: :picky_liker),
     Badge.new(key: "conversation_starter", category: "fun", icon: "megaphone", threshold: 5, check_type: :conversation_starter),
     Badge.new(key: "love_is_cheap", category: "fun", icon: "broken_heart", threshold: 5, check_type: :generous_liker),
-    Badge.new(key: "just_sus", category: "fun", icon: "detective", threshold: 25, check_type: :bulk_reading)
+    Badge.new(key: "just_sus", category: "fun", icon: "detective", threshold: 25, check_type: :bulk_reading),
+    Badge.new(key: "clockwork", category: "streak", icon: "stopwatch", threshold: 7, check_type: :clockwork),
+    Badge.new(key: "atomic_clock", category: "streak", icon: "atom", threshold: 7, check_type: :atomic_clock),
+    Badge.new(key: "crowd_reader", category: "social", icon: "crowd", threshold: 10, check_type: :active_readers),
+    Badge.new(key: "gathered_together", category: "social", icon: "handshake", threshold: 2, check_type: :active_readers),
+    Badge.new(key: "watchman", category: "social", icon: "lantern", threshold: 3, check_type: :watchman),
+    Badge.new(key: "quick_responder", category: "social", icon: "bolt", threshold: 1, check_type: :quick_responder),
+    Badge.new(key: "book_finisher", category: "chapters", icon: "scroll", threshold: 1, check_type: :book_finisher),
+    Badge.new(key: "finished_the_race", category: "chapters", icon: "crown", threshold: 100, check_type: :finished_the_race),
+    Badge.new(key: "group_full_accord", category: "social", icon: "shield", threshold: 7, check_type: :group_full_accord),
+    Badge.new(key: "first_fruits", category: "fun", icon: "trophy", threshold: 3, check_type: :first_fruits),
+    Badge.new(key: "unfrozen_14", category: "streak", icon: "sparkles", threshold: 14, check_type: :on_time_streak),
+    Badge.new(key: "saved_by_grace", category: "streak", icon: "snowflake", threshold: 1, check_type: :saved_by_grace)
   ].freeze
 
   BADGE_MAP = BADGES.index_by(&:key).freeze

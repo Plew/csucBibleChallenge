@@ -4,14 +4,15 @@
 # Handles heartbeat pings from active users and broadcasts viewer counts.
 class ReadingPresenceChannel < ApplicationCable::Channel
   def subscribed
-    @reading_id = params[:reading_id]
-
-    return reject unless @reading_id.present?
+    reading = Reading.where(challenge_id: current_user.user_challenge_enrollments.select(:challenge_id)).find_by(id: params[:reading_id])
+    return reject unless reading
+    @reading_id = reading.id
 
     stream_from stream_name
 
     # Record initial presence
     ReadingPresence.heartbeat(current_user.id, @reading_id)
+    transmit({ type: "presence_update", users: ReadingPresence.active_users_data(@reading_id), total: ReadingPresence.active_count(@reading_id) })
     broadcast_viewer_count
   end
 
@@ -45,11 +46,7 @@ class ReadingPresenceChannel < ApplicationCable::Channel
   end
 
   def broadcast_presence
-    users = ReadingPresence.active_users_data(@reading_id)
-    ActionCable.server.broadcast(
-      stream_name,
-      { type: "presence_update", users: users }
-    )
+    ReadingPresence.broadcast_if_changed(@reading_id)
   end
 
   # Keep for backwards compatibility

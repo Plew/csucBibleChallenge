@@ -9,6 +9,7 @@
   </label>
   <div class="collapse-content">
     <% if has_groups? %>
+      <% helpers.preload_user_flair_data(top_groups_data.flat_map { |row| row[:group].users.to_a }) %>
       <div class="space-y-2">
         <% top_groups_data.each_with_index do |group_data, index| %>
           <% group = group_data[:group] %>

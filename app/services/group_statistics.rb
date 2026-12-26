@@ -18,15 +18,23 @@ class GroupStatistics
 
   # For a given date, percentage of group members who completed the reading
   def check_in_percentage(date)
-    challenge = group.challenge
-    reading = challenge.readings.find_by(scheduled_date: date)
-    return 0 unless reading
-    group_user_ids = group.users.pluck(:id)
-    completed_count = UserReading.where(user_id: group_user_ids, reading_id: reading.id).count
-    return 0 if group_user_ids.empty?
-    return 100 if completed_count == group_user_ids.size
+    check_in_percentages(date..date).fetch(date, 0)
+  end
 
-    (completed_count.to_f / group_user_ids.size * 100).floor
+  def check_in_percentages(dates)
+    scheduled = group.challenge.readings.where(scheduled_date: dates).group(:scheduled_date).count
+    user_ids = group.users.pluck(:id)
+    return {} if scheduled.empty? || user_ids.empty?
+
+    counts = UserReading.joins(:reading).where(user_id: user_ids,
+      readings: { challenge_id: group.challenge_id, scheduled_date: dates })
+      .group(:user_id, "readings.scheduled_date").count
+    completed_by_date = Hash.new(0)
+    counts.each do |(_user_id, date), count|
+      date = date.to_date
+      completed_by_date[date] += 1 if count == scheduled.fetch(date)
+    end
+    scheduled.keys.index_with { |date| (100.0 * completed_by_date[date] / user_ids.size).floor }
   end
 
   # Longest streak where every member completed the reading
@@ -62,49 +70,20 @@ class GroupStatistics
   end
 
   def completion_percentage
-    group_user_ids = group.users.pluck(:id)
-    challenge = group.challenge
-    return 0 if group_user_ids.empty?
-
-    current_date = Time.current.in_time_zone(challenge.timezone).to_date
-    effective_end = challenge.stats_end_date.present? ? [ challenge.stats_end_date, current_date ].min : current_date
-    return 0 if challenge.stats_start_date.present? && effective_end < challenge.stats_start_date
-
-    readings_query = challenge.readings.where("scheduled_date <= ?", effective_end)
-    readings_query = readings_query.where("scheduled_date >= ?", challenge.stats_start_date) if challenge.stats_start_date.present?
-    readings_query = readings_query.where(scheduled_date: date_range) if date_range
-    total_readings = readings_query.count
-    return 0 if total_readings.zero?
-
-    percentages = group_user_ids.map do |user_id|
-      completed_query = UserReading.where(user_id: user_id).joins(:reading)
-        .where(readings: { challenge_id: challenge.id })
-        .where("readings.scheduled_date <= ?", effective_end)
-      completed_query = completed_query.where("readings.scheduled_date >= ?", challenge.stats_start_date) if challenge.stats_start_date.present?
-      completed_query = completed_query.where(readings: { scheduled_date: date_range }) if date_range
-      completed = completed_query.count
-      (completed.to_f / total_readings * 100)
-    end
-    (percentages.sum / group_user_ids.size).floor
+    rows = credits.values
+    return 0 if rows.empty?
+    total = rows.sum { |row| row[:scheduled] }
+    total.zero? ? 0 : (100.0 * rows.sum { |row| row[:completed] } / total).floor
   end
 
   def on_schedule_percentage
-    group_users = group.users
-    challenge = group.challenge
-    return 0 if group_users.empty?
+    rows = credits.values
+    rows.empty? ? 0 : rows.sum { |row| row[:on_schedule_percentage] } / rows.size
+  end
 
-    # Calculate average on-schedule percentage across all group members
-    if date_range
-      # Use individual calculations when date_range is present
-      percentages = group_users.map do |user|
-        OnScheduleStatistic.new(user, challenge, date_range).percentage
-      end
-      (percentages.sum / group_users.size).floor
-    else
-      # Use batch query when no date_range (more efficient)
-      user_ids = group_users.pluck(:id)
-      percentages_by_user = OnScheduleStatistic.batch_percentages(user_ids, challenge)
-      (percentages_by_user.values.sum / group_users.size).floor
-    end
+  private
+
+  def credits
+    @credits ||= ReadingCreditStatistics.new(group.challenge, group.users.pluck(:id), date_range).by_user_id
   end
 end

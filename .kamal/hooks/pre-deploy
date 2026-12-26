@@ -1,12 +1,11 @@
-#!/bin/bash
-#
-# Pre-deploy hook to run database migrations
-# This runs before any new containers are started
-#
+#!/usr/bin/env bash
+set -euo pipefail
 
-echo "Running database migrations..."
-
-# Run migrations on the primary server using the new version
-./bin/kamal app exec --primary --version=$KAMAL_VERSION "./bin/rails db:migrate"
-
-echo "Database migrations completed."
+: "${KAMAL_VERSION:?KAMAL_VERSION must identify the release image}"
+args=(app exec --primary "--version=$KAMAL_VERSION")
+if [[ -n "${KAMAL_DESTINATION:-}" ]]; then
+  args+=(--destination "$KAMAL_DESTINATION")
+fi
+printf 'Running database migrations for %s...\n' "$KAMAL_VERSION"
+kamal "${args[@]}" "./bin/rails db:migrate"
+printf 'Database migrations completed.\n'

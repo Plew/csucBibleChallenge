@@ -5,11 +5,12 @@ export default class extends Controller {
     "toggle",
     "testButton",
     "statusMessage",
-    "iosNotice"
+    "iosNotice",
+    "deviceCount"
   ]
 
   async connect() {
-    const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream
+    const isIOS = this.checkIsIOS()
     const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true
 
     if (isIOS && !isStandalone) {
@@ -27,22 +28,47 @@ export default class extends Controller {
     }
 
     try {
-      const registration = await navigator.serviceWorker.ready
+      const registration = await this.getServiceWorkerRegistration()
       const subscription = await registration.pushManager.getSubscription()
 
-      if (subscription && this.hasToggleTarget) {
-        this.toggleTarget.checked = true
+      if (subscription && Notification.permission === "granted") {
+        if (this.hasToggleTarget) this.toggleTarget.checked = true
+        // Silently verify/sync this device's subscription with Rails (heals expired/rotated endpoints or account switches)
+        await this.syncSubscriptionToServer(subscription)
+      } else if (this.hasToggleTarget) {
+        this.toggleTarget.checked = false
       }
     } catch (e) {
       console.warn("Push subscription check error:", e)
     }
   }
 
+  checkIsIOS() {
+    return (
+      (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) &&
+      !window.MSStream
+    )
+  }
+
+  async getServiceWorkerRegistration() {
+    let registration = await navigator.serviceWorker.getRegistration("/")
+    if (!registration) {
+      registration = await navigator.serviceWorker.register("/service-worker", { scope: "/" })
+    }
+    return await navigator.serviceWorker.ready
+  }
+
   async toggle() {
-    if (this.toggleTarget.checked) {
-      await this.subscribe()
-    } else {
-      await this.unsubscribe()
+    if (this.hasToggleTarget) this.toggleTarget.disabled = true
+    try {
+      if (this.toggleTarget.checked) {
+        await this.subscribe()
+      } else {
+        await this.unsubscribe()
+      }
+    } finally {
+      if (this.hasToggleTarget) this.toggleTarget.disabled = false
     }
   }
 
@@ -52,43 +78,48 @@ export default class extends Controller {
       if (permission !== "granted") {
         if (this.hasToggleTarget) this.toggleTarget.checked = false
         if (this.hasStatusMessageTarget) {
-          this.statusMessageTarget.textContent = "Notification permission was denied."
+          this.statusMessageTarget.textContent = "Notification permission was denied in browser settings."
         }
         return null
       }
 
-      const registration = await navigator.serviceWorker.ready
+      const registration = await this.getServiceWorkerRegistration()
       const vapidPublicKey = document.querySelector('meta[name="vapid-public-key"]')?.content
 
       if (!vapidPublicKey) {
         throw new Error("VAPID public key not found on page.")
       }
 
-      const subscription = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: this.urlBase64ToUint8Array(vapidPublicKey)
-      })
-
-      const json = subscription.toJSON()
-      const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content
-
-      await fetch("/push_subscriptions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "X-CSRF-Token": csrfToken || ""
-        },
-        body: JSON.stringify({
-          endpoint: json.endpoint,
-          p256dh_key: json.keys?.p256dh,
-          auth_key: json.keys?.auth
+      const applicationServerKey = this.urlBase64ToUint8Array(vapidPublicKey)
+      let subscription
+      try {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: applicationServerKey
         })
-      })
+      } catch (subErr) {
+        // Firefox Mobile / browsers with rotated keys may throw InvalidStateError if an older subscription exists
+        const existing = await registration.pushManager.getSubscription()
+        if (existing) {
+          await existing.unsubscribe()
+        }
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: applicationServerKey
+        })
+      }
+
+      const data = await this.syncSubscriptionToServer(subscription)
+      if (!data) {
+        throw new Error("Failed to save push subscription on server.")
+      }
 
       if (this.hasToggleTarget) this.toggleTarget.checked = true
       if (this.hasStatusMessageTarget) {
-        this.statusMessageTarget.textContent = "Notifications enabled!"
-        setTimeout(() => { if (this.hasStatusMessageTarget) this.statusMessageTarget.textContent = "" }, 3000)
+        const count = data.subscriptions_count
+        const suffix = count > 1 ? ` (${count} devices active on your account)` : ""
+        this.statusMessageTarget.textContent = `Notifications enabled on this device!${suffix}`
+        setTimeout(() => { if (this.hasStatusMessageTarget) this.statusMessageTarget.textContent = "" }, 4000)
       }
 
       return subscription
@@ -102,9 +133,37 @@ export default class extends Controller {
     }
   }
 
+  async syncSubscriptionToServer(subscription) {
+    const json = subscription.toJSON ? subscription.toJSON() : {}
+    const p256dh = json.keys?.p256dh || this.arrayBufferToBase64(subscription.getKey("p256dh"))
+    const auth = json.keys?.auth || this.arrayBufferToBase64(subscription.getKey("auth"))
+    const endpoint = subscription.endpoint || json.endpoint
+    if (!endpoint || !p256dh || !auth) return null
+
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content
+    const response = await fetch("/push_subscriptions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": csrfToken || ""
+      },
+      body: JSON.stringify({
+        endpoint: endpoint,
+        p256dh_key: p256dh,
+        auth_key: auth
+      })
+    })
+
+    if (!response.ok) return null
+
+    const data = await response.json().catch(() => ({ success: true }))
+    this.updateDeviceCount(data.subscriptions_count)
+    return data
+  }
+
   async unsubscribe() {
     try {
-      const registration = await navigator.serviceWorker.ready
+      const registration = await this.getServiceWorkerRegistration()
       const subscription = await registration.pushManager.getSubscription()
 
       if (subscription) {
@@ -113,7 +172,7 @@ export default class extends Controller {
 
         const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content
 
-        await fetch("/push_subscriptions", {
+        const response = await fetch("/push_subscriptions", {
           method: "DELETE",
           headers: {
             "Content-Type": "application/json",
@@ -121,11 +180,16 @@ export default class extends Controller {
           },
           body: JSON.stringify({ endpoint: endpoint })
         })
+
+        if (response.ok) {
+          const data = await response.json().catch(() => ({}))
+          this.updateDeviceCount(data.subscriptions_count)
+        }
       }
 
       if (this.hasToggleTarget) this.toggleTarget.checked = false
       if (this.hasStatusMessageTarget) {
-        this.statusMessageTarget.textContent = "Notifications disabled."
+        this.statusMessageTarget.textContent = "Notifications disabled on this device."
         setTimeout(() => { if (this.hasStatusMessageTarget) this.statusMessageTarget.textContent = "" }, 3000)
       }
     } catch (error) {
@@ -140,6 +204,15 @@ export default class extends Controller {
     }
 
     try {
+      // If toggle is ON, make sure this browser's subscription is synced before testing
+      if (this.hasToggleTarget && this.toggleTarget.checked && "serviceWorker" in navigator) {
+        const registration = await this.getServiceWorkerRegistration()
+        const existing = await registration.pushManager.getSubscription()
+        if (existing) {
+          await this.syncSubscriptionToServer(existing)
+        }
+      }
+
       const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content
 
       const response = await fetch("/push_subscriptions/test", {
@@ -151,10 +224,14 @@ export default class extends Controller {
       })
 
       const data = await response.json()
+      if (typeof data.subscriptions_count === "number") {
+        this.updateDeviceCount(data.subscriptions_count)
+      }
 
       if (response.ok && data.success) {
         if (this.hasStatusMessageTarget) {
-          this.statusMessageTarget.textContent = "🔔 Test push notification sent!"
+          const sentLabel = data.sent_count > 1 ? ` to ${data.sent_count} devices` : ""
+          this.statusMessageTarget.textContent = `🔔 Test push notification sent${sentLabel}!`
         }
       } else {
         if (this.hasStatusMessageTarget) {
@@ -171,6 +248,28 @@ export default class extends Controller {
         this.testButtonTarget.textContent = "Send Test Notification"
       }
     }
+  }
+
+  updateDeviceCount(count) {
+    if (!this.hasDeviceCountTarget || typeof count !== "number") return
+
+    if (count === 0) {
+      this.deviceCountTarget.textContent = "No devices connected"
+    } else if (count === 1) {
+      this.deviceCountTarget.textContent = "1 device connected"
+    } else {
+      this.deviceCountTarget.textContent = `${count} devices connected`
+    }
+  }
+
+  arrayBufferToBase64(buffer) {
+    if (!buffer) return ""
+    const bytes = new Uint8Array(buffer)
+    let binary = ""
+    for (let i = 0; i < bytes.byteLength; i++) {
+      binary += String.fromCharCode(bytes[i])
+    }
+    return window.btoa(binary)
   }
 
   urlBase64ToUint8Array(base64String) {

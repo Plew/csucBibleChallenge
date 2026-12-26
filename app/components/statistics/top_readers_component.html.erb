@@ -14,6 +14,7 @@
     </div>
 
     <div class="space-y-1">
+      <% helpers.preload_user_flair_data(displayed_readers.map { |r| r[:user] }) %>
       <% displayed_readers.each_with_index do |reader_data, index| %>
         <% rank = index + 1 %>
         <% user = reader_data[:user] %>
@@ -26,7 +27,9 @@
           </span>
 
           <div class="flex-grow min-w-0">
-            <div class="font-medium text-sm truncate"><%= user.username %></div>
+            <div class="font-medium text-sm truncate">
+              <%= helpers.user_with_flair(user, nil, streak: reader_data[:current_streak]) %>
+            </div>
             <% if reader_data[:group_name].present? %>
               <div class="text-[10px] opacity-50 truncate"><%= reader_data[:group_name] %></div>
             <% end %>

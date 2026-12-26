@@ -53,3 +53,19 @@ RSpec.describe VerseMessage, type: :model do
     end
   end
 end
+
+RSpec.describe VerseMessage, "bounded reading display" do
+  it "loads the newest 50 messages per verse in chronological order and excludes other readings" do
+    reading = create(:reading)
+    user = create(:user)
+    rows = 51.times.map { |n| { reading_id: reading.id, user_id: user.id, verse_number: 1, content: "Message #{n}", created_at: n.minutes.ago, updated_at: Time.current } }
+    described_class.insert_all!(rows)
+    other_verse = create(:verse_message, reading: reading, user: user, verse_number: 2)
+    create(:verse_message, user: user)
+    result = described_class.for_reading_display(reading.id)
+    expect(result[1].length).to eq(50)
+    expect(result[1].first.content).to eq("Message 49")
+    expect(result[1].last.content).to eq("Message 0")
+    expect(result[2]).to eq([ other_verse ])
+  end
+end

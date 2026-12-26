@@ -80,6 +80,26 @@ class BadgeAwarder
       started_conversations_with_replies >= badge.threshold
     when :generous_liker
       readings_with_many_likes >= badge.threshold
+    when :clockwork
+      max_readings_in_daily_minute_window(30) >= badge.threshold
+    when :atomic_clock
+      max_readings_in_daily_minute_window(15) >= badge.threshold
+    when :active_readers
+      max_active_readers_at_completion >= badge.threshold
+    when :watchman
+      successful_watchman_pokes >= badge.threshold
+    when :quick_responder
+      quick_poke_responses >= badge.threshold
+    when :book_finisher
+      completed_full_books_count >= badge.threshold
+    when :finished_the_race
+      total_scheduled_readings_count >= 5 && completion_percentage >= badge.threshold
+    when :group_full_accord
+      group_full_accord_streak >= badge.threshold
+    when :first_fruits
+      first_fruits_days_count >= badge.threshold
+    when :saved_by_grace
+      saved_by_grace_count >= badge.threshold
     else
       false
     end
@@ -319,5 +339,217 @@ class BadgeAwarder
     end
 
     max_streak
+  end
+
+  BIBLE_BOOK_CHAPTER_COUNTS = {
+    1 => 50, 2 => 40, 3 => 27, 4 => 36, 5 => 34, 6 => 24, 7 => 21, 8 => 4,
+    9 => 31, 10 => 24, 11 => 22, 12 => 25, 13 => 29, 14 => 36, 15 => 10, 16 => 13,
+    17 => 10, 18 => 42, 19 => 150, 20 => 31, 21 => 12, 22 => 8, 23 => 66, 24 => 52,
+    25 => 5, 26 => 48, 27 => 12, 28 => 14, 29 => 3, 30 => 9, 31 => 1, 32 => 4,
+    33 => 7, 34 => 3, 35 => 3, 36 => 3, 37 => 2, 38 => 14, 39 => 4,
+    40 => 28, 41 => 16, 42 => 24, 43 => 21, 44 => 28, 45 => 16, 46 => 16, 47 => 13,
+    48 => 6, 49 => 6, 50 => 4, 51 => 4, 52 => 5, 53 => 3, 54 => 6, 55 => 4,
+    56 => 3, 57 => 1, 58 => 13, 59 => 5, 60 => 5, 61 => 3, 62 => 5, 63 => 1,
+    64 => 1, 65 => 1, 66 => 22
+  }.freeze
+
+  # Maximum number of distinct days where the user logged a reading within a sliding `window_minutes`-minute time-of-day window
+  def max_readings_in_daily_minute_window(window_minutes)
+    timestamps = reading_timestamps_in_tz
+    return 0 if timestamps.empty?
+
+    # Group by date and record minutes-since-midnight (0..1439) for each reading
+    minutes_by_date = Hash.new { |h, k| h[k] = [] }
+    timestamps.each do |t|
+      minutes_by_date[t.to_date] << (t.hour * 60 + t.min)
+    end
+    return 0 if minutes_by_date.size < 2
+
+    all_candidate_starts = minutes_by_date.values.flatten.uniq.sort
+    max_days = 0
+
+    all_candidate_starts.each do |start_min|
+      end_min = start_min + window_minutes
+      matching_days = minutes_by_date.count do |_date, mins|
+        mins.any? do |m|
+          if end_min < 1440
+            m >= start_min && m <= end_min
+          else
+            m >= start_min || m <= (end_min % 1440)
+          end
+        end
+      end
+      max_days = [ max_days, matching_days ].max
+    end
+
+    max_days
+  end
+
+  def max_active_readers_at_completion
+    @max_active_readers_at_completion ||= begin
+      query = user.user_readings.joins(:reading).where(readings: { challenge_id: challenge.id })
+      query = query.where("readings.scheduled_date >= ?", challenge.stats_start_date) if challenge.stats_start_date.present?
+      query = query.where("readings.scheduled_date <= ?", challenge.stats_end_date) if challenge.stats_end_date.present?
+      query.maximum(:active_readers_at_completion).to_i
+    end
+  end
+
+  # Number of times this user poked a group member (after 9 PM) who then completed that day's reading on time
+  def successful_watchman_pokes
+    @successful_watchman_pokes ||= begin
+      pokes = Poke.where(poker_id: user.id, challenge_id: challenge.id).to_a
+      return 0 if pokes.empty?
+
+      poked_dates = pokes.map(&:poked_on).uniq
+      readings_by_date = challenge.readings.where(scheduled_date: poked_dates).pluck(:scheduled_date, :id)
+                                  .each_with_object(Hash.new { |h, k| h[k] = [] }) { |(d, id), h| h[d] << id }
+
+      pokes.count do |poke|
+        day_reading_ids = readings_by_date[poke.poked_on]
+        next false if day_reading_ids.empty?
+
+        UserReading.where(
+          user_id: poke.pokee_id,
+          reading_id: day_reading_ids,
+          completed_on: poke.poked_on
+        ).where("created_at >= ?", poke.created_at).exists?
+      end
+    end
+  end
+
+  # Number of times this user was poked and completed the day's reading within 30 minutes of the poke
+  def quick_poke_responses
+    @quick_poke_responses ||= begin
+      pokes = Poke.where(pokee_id: user.id, challenge_id: challenge.id).to_a
+      return 0 if pokes.empty?
+
+      poked_dates = pokes.map(&:poked_on).uniq
+      readings_by_date = challenge.readings.where(scheduled_date: poked_dates).pluck(:scheduled_date, :id)
+                                  .each_with_object(Hash.new { |h, k| h[k] = [] }) { |(d, id), h| h[d] << id }
+
+      pokes.count do |poke|
+        day_reading_ids = readings_by_date[poke.poked_on]
+        next false if day_reading_ids.empty?
+
+        UserReading.where(
+          user_id: user.id,
+          reading_id: day_reading_ids,
+          completed_on: poke.poked_on
+        ).where("created_at >= ? AND created_at <= ?", poke.created_at, poke.created_at + 30.minutes).exists?
+      end
+    end
+  end
+
+  def completed_full_books_count
+    @completed_full_books_count ||= begin
+      scheduled_by_book = challenge.readings.group(:book_number).distinct.count(:chapter_number)
+      return 0 if scheduled_by_book.empty?
+
+      completed_by_book = user.user_readings.joins(:reading)
+                              .where(readings: { challenge_id: challenge.id })
+                              .group("readings.book_number")
+                              .distinct
+                              .count("readings.chapter_number")
+
+      scheduled_by_book.count do |book_num, scheduled_chapters|
+        canonical_total = BIBLE_BOOK_CHAPTER_COUNTS[book_num] || scheduled_chapters
+        scheduled_chapters >= canonical_total && (completed_by_book[book_num] || 0) >= scheduled_chapters
+      end
+    end
+  end
+
+  def total_scheduled_readings_count
+    @total_scheduled_readings_count ||= begin
+      query = challenge.readings
+      query = query.where("scheduled_date >= ?", challenge.stats_start_date) if challenge.stats_start_date.present?
+      query = query.where("scheduled_date <= ?", challenge.stats_end_date) if challenge.stats_end_date.present?
+      query.count
+    end
+  end
+
+  # Longest consecutive streak of days where 100% of user's group (with 4+ members) read on time
+  def group_full_accord_streak
+    @group_full_accord_streak ||= begin
+      group = user.groups.find_by(challenge_id: challenge.id)
+      return 0 unless group
+
+      member_ids = group.users.pluck(:id)
+      return 0 if member_ids.size < 4
+
+      current_date = Time.current.in_time_zone(challenge.timezone).to_date
+      effective_end = [ challenge.effective_stats_end_date, current_date ].min
+      effective_start = challenge.effective_stats_start_date
+      return 0 if effective_end < effective_start
+
+      scheduled_dates = challenge.readings
+        .where(scheduled_date: effective_start..effective_end)
+        .order(:scheduled_date)
+        .pluck(:scheduled_date)
+        .uniq
+      return 0 if scheduled_dates.empty?
+
+      on_time_by_date = UserReading.joins(:reading)
+        .where(user_id: member_ids, readings: { challenge_id: challenge.id, scheduled_date: effective_start..effective_end })
+        .where("DATE(user_readings.completed_on) = readings.scheduled_date")
+        .group("readings.scheduled_date")
+        .distinct
+        .count(:user_id)
+
+      max_run = 0
+      curr = 0
+      scheduled_dates.each do |d|
+        if (on_time_by_date[d] || 0) >= member_ids.size
+          curr += 1
+          max_run = [ max_run, curr ].max
+        else
+          curr = 0
+        end
+      end
+      max_run
+    end
+  end
+
+  # Count of scheduled reading days where this user was the first person in the challenge (with >=2 participants) to complete the reading on time
+  def first_fruits_days_count
+    @first_fruits_days_count ||= begin
+      return 0 if challenge.user_challenge_enrollments.count < 2
+
+      reading_ids = challenge.readings.where(scheduled_date: challenge.stats_date_range).pluck(:id)
+      return 0 if reading_ids.empty?
+
+      UserReading.joins(:reading)
+        .where(user_id: user.id, reading_id: reading_ids)
+        .where("DATE(user_readings.completed_on) = readings.scheduled_date")
+        .where(
+          "NOT EXISTS (" \
+          "SELECT 1 FROM user_readings ur2 " \
+          "WHERE ur2.reading_id = user_readings.reading_id " \
+          "AND DATE(ur2.completed_on) = readings.scheduled_date " \
+          "AND (ur2.created_at < user_readings.created_at OR (ur2.created_at = user_readings.created_at AND ur2.id < user_readings.id))" \
+          ")"
+        )
+        .count
+    end
+  end
+
+  # Count of times a Streak Freeze protected day D and the user completed day D+1 (or the next scheduled reading date) on time
+  def saved_by_grace_count
+    @saved_by_grace_count ||= begin
+      frozen_dates = StreakFreeze.where(user_id: user.id, challenge_id: challenge.id).pluck(:used_on_date).sort
+      return 0 if frozen_dates.empty?
+
+      scheduled_dates = challenge.readings.where(scheduled_date: challenge.stats_date_range).order(:scheduled_date).pluck(:scheduled_date).uniq
+      on_time_set = user.user_readings.joins(:reading)
+        .where(readings: { challenge_id: challenge.id })
+        .where("DATE(user_readings.completed_on) = readings.scheduled_date")
+        .pluck("readings.scheduled_date")
+        .map { |d| d.is_a?(Date) ? d : Date.parse(d.to_s) }
+        .to_set
+
+      frozen_dates.count do |f_date|
+        next_scheduled = scheduled_dates.find { |d| d > f_date }
+        next_scheduled && on_time_set.include?(next_scheduled)
+      end
+    end
   end
 end

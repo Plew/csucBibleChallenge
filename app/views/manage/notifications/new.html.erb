@@ -1,0 +1,32 @@
+<div class="max-w-2xl">
+  <h1 class="text-xl font-bold mb-2">Send a push notification</h1>
+  <p class="text-sm mb-4">Send an announcement to participants in <strong><%= @challenge.title %></strong>.</p>
+  <div class="card bg-base-100 shadow-sm">
+    <div class="card-body">
+      <p class="text-sm"><strong><%= pluralize(@recipient_count, "participant") %> · <%= pluralize(@device_count, "device") %></strong> currently eligible.</p>
+      <p class="text-sm text-base-content/70">Only enrolled participants with push enabled and group notifications turned on will receive this message. It opens this challenge’s reading page. Unsent messages expire after 24 hours.</p>
+      <% if @notification.errors.any? %>
+        <div role="alert" class="alert alert-error my-2">
+          <ul><% @notification.errors.full_messages.each do |message| %><li><%= message %></li><% end %></ul>
+        </div>
+      <% end %>
+      <%= form_with model: @notification, url: challenge_manage_notifications_path(@challenge), class: "space-y-4" do |f| %>
+        <%= f.hidden_field :submission_token %>
+        <div>
+          <%= f.label :title, "Title", class: "label font-semibold" %>
+          <%= f.text_field :title, required: true, maxlength: 100, class: "input input-bordered w-full", aria: { describedby: "notification-title-hint" } %>
+          <p id="notification-title-hint" class="text-xs mt-1">Up to 100 characters.</p>
+        </div>
+        <div>
+          <%= f.label :body, "Message", class: "label font-semibold" %>
+          <%= f.text_area :body, required: true, maxlength: 500, rows: 5, class: "textarea textarea-bordered w-full", aria: { describedby: "notification-body-hint" } %>
+          <p id="notification-body-hint" class="text-xs mt-1">Up to 500 characters. Keep it brief; phones may shorten the preview.</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <%= f.submit "Send notification", class: "btn btn-primary", disabled: @device_count.zero?, data: { turbo_submits_with: "Queuing…", turbo_confirm: "Send this announcement to eligible participants in #{@challenge.title}?" } %>
+          <%= link_to "Cancel", challenge_manage_dashboard_path(@challenge), class: "btn btn-ghost" %>
+        </div>
+      <% end %>
+    </div>
+  </div>
+</div>

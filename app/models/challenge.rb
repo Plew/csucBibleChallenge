@@ -11,16 +11,28 @@ class Challenge < ApplicationRecord
   has_many :pokes, dependent: :destroy
   has_many :seven_day_lobbies, dependent: :destroy
   has_many :campus_connections, dependent: :nullify
+  has_many :streak_freezes, dependent: :destroy
+  has_many :notification_deliveries, dependent: :destroy
 
   serialize :skip_days_of_week, coder: JSON
   serialize :skip_dates, coder: JSON
+  serialize :freeze_reward_weeks, coder: JSON
 
   validates :name, presence: true
   validates :start_date, presence: true
   validates :end_date, presence: true
   validates :timezone, presence: true, inclusion: { in: ActiveSupport::TimeZone.all.map(&:name), message: "%{value} is not a valid timezone" }
   validates :invitation_token, uniqueness: true, allow_nil: true
+  validate do
+    if ([ 0, 1, 2, 3, 4, 5, 6 ] - skip_days_of_week_list).empty?
+      errors.add(:skip_days_of_week, "must leave at least one reading day")
+    end
+  end
+
   validates :chapters_per_day, numericality: { only_integer: true, greater_than_or_equal_to: 1, less_than_or_equal_to: 50 }, allow_nil: true
+  validates :max_streak_freezes, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 10 }, allow_nil: true
+  validates :initial_streak_freezes, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 10 }, allow_nil: true
+  validates :freeze_milestone_interval, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 365 }, allow_nil: true
   validate :end_date_after_start_date
   validate :stats_dates_range
 
@@ -52,6 +64,50 @@ class Challenge < ApplicationRecord
     (skip_dates || []).map do |d|
       d.is_a?(Date) ? d : (Date.parse(d.to_s) rescue nil)
     end.compact
+  end
+
+  def freeze_reward_weeks_list
+    Array(freeze_reward_weeks).filter_map do |w|
+      str = w.to_s.strip
+      str.match?(/\A\d+\z/) ? str.to_i : nil
+    end.select(&:positive?).uniq.sort
+  end
+
+  def all_challenge_weeks
+    return [] if start_date.blank? || end_date.blank?
+
+    s_date = effective_stats_start_date
+    e_date = effective_stats_end_date
+    return [] if s_date.blank? || e_date.blank? || e_date < s_date
+
+    designated_set = freeze_reward_weeks_list.to_set
+    weeks = []
+    current_start = s_date
+    idx = 1
+
+    while current_start <= e_date
+      current_end = [ current_start + 6.days, e_date ].min
+      weeks << {
+        index: idx,
+        week_number: idx,
+        start_date: current_start,
+        end_date: current_end,
+        key: current_start.to_s,
+        label: "Week #{idx} (#{current_start.strftime('%b %-d')} – #{current_end.strftime('%b %-d')})",
+        designated: designated_set.include?(idx)
+      }
+      current_start += 7.days
+      idx += 1
+    end
+
+    weeks
+  end
+
+  def active_freeze_reward_week(date = nil)
+    return nil unless streak_freezes_enabled?
+
+    target_date = (date || Time.current.in_time_zone(timezone).to_date).to_date
+    all_challenge_weeks.find { |w| w[:designated] && target_date >= w[:start_date] && target_date <= w[:end_date] }
   end
 
   def reading_days_of_week_list

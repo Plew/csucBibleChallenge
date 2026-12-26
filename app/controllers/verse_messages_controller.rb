@@ -5,8 +5,8 @@ class VerseMessagesController < ApplicationController
   def index
     @messages = VerseMessage.for_verse(@reading.id, @verse_number)
                             .includes(user: [ :avatar_attachment, :avatar_blob ])
-                            .order(:created_at)
-                            .limit(50)
+                            .order(created_at: :desc, id: :desc)
+                            .limit(50).to_a.reverse
 
     render turbo_stream: turbo_stream.replace("verse-chat-messages-#{@reading.id}-#{@verse_number}", partial: "verse_messages/messages", locals: { messages: @messages, current_user: current_user })
   end
@@ -27,8 +27,8 @@ class VerseMessagesController < ApplicationController
     if @message.save
       @messages = VerseMessage.for_verse(@reading.id, @verse_number)
                               .includes(user: [ :avatar_attachment, :avatar_blob ])
-                              .order(:created_at)
-                              .limit(50)
+                              .order(created_at: :desc, id: :desc)
+                              .limit(50).to_a.reverse
 
       render turbo_stream: [
         turbo_stream.replace("verse-chat-messages-#{@reading.id}-#{@verse_number}", partial: "verse_messages/messages", locals: { messages: @messages, current_user: current_user, reading: @reading, verse_number: @verse_number }),
@@ -40,7 +40,7 @@ class VerseMessagesController < ApplicationController
   end
 
   def destroy
-    @message = VerseMessage.find(params[:id])
+    @message = @reading.verse_messages.where(verse_number: @verse_number).find(params[:id])
 
     # Only allow users to delete their own messages
     unless @message.user_id == current_user.id
@@ -52,8 +52,8 @@ class VerseMessagesController < ApplicationController
 
     @messages = VerseMessage.for_verse(@reading.id, @verse_number)
                             .includes(user: [ :avatar_attachment, :avatar_blob ])
-                            .order(:created_at)
-                            .limit(50)
+                            .order(created_at: :desc, id: :desc)
+                            .limit(50).to_a.reverse
 
     render turbo_stream: turbo_stream.replace(
       "verse-chat-messages-#{@reading.id}-#{@verse_number}",
@@ -65,7 +65,7 @@ class VerseMessagesController < ApplicationController
   private
 
   def set_reading_and_verse
-    @reading = Reading.find(params[:reading_id])
+    @reading = authorized_readings.find(params[:reading_id])
     @verse_number = params[:verse_number].to_i
   end
 

@@ -10,10 +10,11 @@
         <div class="text-2xl font-bold text-success"><%= t('stats.perfect_record.days_in_a_row', count: days_count) %></div>
       </div>
       <div class="space-y-1">
+        <% helpers.preload_user_flair_data(users) %>
         <% users.each do |user| %>
           <div class="flex items-center gap-3 px-3 py-2 bg-base-100 rounded-lg">
             <%= avatar_image_tag(user, :tiny, class: 'rounded-full') %>
-            <span class="font-medium truncate"><%= user.username %></span>
+            <span class="font-medium truncate"><%= helpers.user_with_flair(user, nil, streak: days_count) %></span>
           </div>
         <% end %>
       </div>

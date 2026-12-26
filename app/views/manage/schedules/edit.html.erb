@@ -1,4 +1,6 @@
-<div class="px-2 py-4 max-w-3xl mx-auto space-y-6">
+<div class="px-2 py-4 max-w-3xl mx-auto space-y-6"
+     data-controller="challenge-creator"
+     data-challenge-creator-readings-value="<%= @challenge.readings.order(:book_number, :chapter_number).map { |reading| { book: book_number_to_name(reading.book_number), chapter: reading.chapter_number, bookNumber: reading.book_number } }.to_json %>">
   <div class="text-sm breadcrumbs mb-2">
     <ul>
       <li><%= link_to @challenge.title, challenge_manage_dashboard_path(@challenge), class: "link link-hover" %></li>
@@ -15,6 +17,7 @@
   </div>
 
   <!-- Current Schedule Overview Stats -->
+  <h2 class="text-sm font-semibold">Saved schedule</h2>
   <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
     <div class="bg-base-100 border border-base-200 rounded-2xl p-4 shadow-sm text-center">
       <div class="text-xs text-base-content/60 font-medium">Total Chapters</div>
@@ -42,7 +45,7 @@
   <!-- Schedule Edit Form -->
   <div class="card bg-base-100 shadow-xl border border-base-200">
     <div class="card-body p-5 sm:p-6">
-      <%= form_with(model: @challenge, url: challenge_manage_schedule_path(@challenge), method: :patch, local: true, data: { turbo: false, controller: "challenge-creator" }, class: "space-y-5") do |form| %>
+      <%= form_with(model: @challenge, url: challenge_manage_schedule_path(@challenge), method: :patch, local: true, data: { turbo: false }, class: "space-y-5") do |form| %>
         <% if @challenge.errors.any? %>
           <div class="alert alert-error">
             <div>
@@ -115,6 +118,7 @@
             </div>
           </div>
 
+          <%= hidden_field_tag "challenge[reading_days][]", "" %>
           <div class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
             <% [["Mon", 1], ["Tue", 2], ["Wed", 3], ["Thu", 4], ["Fri", 5], ["Sat", 6], ["Sun", 0]].each do |name, wday| %>
               <% is_reading_day = @challenge.reading_days_of_week_list.include?(wday) %>
@@ -162,16 +166,17 @@
     </div>
   </div>
 
-  <!-- Scheduled Chapters Preview -->
+  <!-- Unsaved schedule preview -->
   <% if @readings.present? && @readings.any? %>
-    <div class="card bg-base-100 shadow-xl border border-base-200">
+    <div class="card bg-base-100 shadow-xl border border-base-200" data-challenge-creator-target="schedulePreview">
       <div class="card-body p-4 sm:p-5 space-y-3">
         <div class="flex items-center justify-between">
-          <h2 class="font-bold text-base text-neutral">Current Schedule Preview</h2>
+          <h2 class="font-bold text-base text-neutral">Schedule Preview (Unsaved Changes)</h2>
           <%= link_to "View all #{@challenge.readings.count} chapters &rarr;".html_safe, challenge_manage_chapters_path(@challenge), class: "text-xs link link-primary font-medium" %>
         </div>
 
-        <div class="overflow-x-auto">
+        <p class="text-xs text-base-content/60">Updates as you edit. Your saved schedule changes only when you select Save &amp; Update Schedule.</p>
+        <div class="overflow-x-auto" data-challenge-creator-target="scheduleContent" aria-live="polite">
           <table class="table table-zebra table-sm w-full text-xs sm:text-sm">
             <thead>
               <tr>

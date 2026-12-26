@@ -1,12 +1,16 @@
 require "rails_helper"
 
 RSpec.describe SendPokeNotificationJob, type: :job do
+  include ActiveJob::TestHelper
+
   let(:challenge) { create(:challenge) }
   let(:poker) { create(:user, username: "Phil") }
   let(:pokee) { create(:user) }
   let(:poke) { create(:poke, poker: poker, pokee: pokee, challenge: challenge) }
 
   before do
+    create(:user_challenge_enrollment, user: poker, challenge: challenge)
+    create(:user_challenge_enrollment, user: pokee, challenge: challenge)
     allow(Rails.application.config.webpush).to receive(:vapid_public_key).and_return("test_public_key")
     allow(Rails.application.config.webpush).to receive(:vapid_private_key).and_return("test_private_key")
   end
@@ -22,7 +26,7 @@ RSpec.describe SendPokeNotificationJob, type: :job do
       )
     )
 
-    SendPokeNotificationJob.perform_now(poke.id)
+    perform_enqueued_jobs { SendPokeNotificationJob.perform_now(poke.id) }
   end
 
   it "includes the poker's username in the notification" do
@@ -34,17 +38,17 @@ RSpec.describe SendPokeNotificationJob, type: :job do
       expect(payload["title"]).to include("reminding")
     end
 
-    SendPokeNotificationJob.perform_now(poke.id)
+    perform_enqueued_jobs { SendPokeNotificationJob.perform_now(poke.id) }
   end
 
   it "does nothing if the pokee has no push subscriptions" do
     expect(WebPush).not_to receive(:payload_send)
 
-    SendPokeNotificationJob.perform_now(poke.id)
+    perform_enqueued_jobs { SendPokeNotificationJob.perform_now(poke.id) }
   end
 
   it "handles missing poke gracefully" do
-    expect { SendPokeNotificationJob.perform_now(-1) }.not_to raise_error
+    expect { perform_enqueued_jobs { SendPokeNotificationJob.perform_now(-1) } }.not_to raise_error
   end
 
   it "destroys expired subscriptions" do
@@ -53,18 +57,20 @@ RSpec.describe SendPokeNotificationJob, type: :job do
     response = instance_double(Net::HTTPResponse, body: "expired", code: "410")
     allow(WebPush).to receive(:payload_send).and_raise(WebPush::ExpiredSubscription.new(response, "localhost"))
 
-    SendPokeNotificationJob.perform_now(poke.id)
+    perform_enqueued_jobs { SendPokeNotificationJob.perform_now(poke.id) }
 
     expect(PushSubscription.find_by(id: subscription.id)).to be_nil
   end
 
-  it "logs a warning on other WebPush errors without raising" do
+  it "schedules a retry on transient WebPush errors without raising" do
     create(:push_subscription, user: pokee)
 
     allow(WebPush).to receive(:payload_send).and_raise(WebPush::Error.new("test error"))
 
-    expect(Rails.logger).to receive(:warn).with(/Web push failed/)
+    expect { perform_enqueued_jobs { SendPokeNotificationJob.perform_now(poke.id) } }.not_to raise_error
 
-    expect { SendPokeNotificationJob.perform_now(poke.id) }.not_to raise_error
+    delivery = NotificationDelivery.last
+    expect(delivery.status).to eq("pending")
+    expect(delivery.last_error).to eq("retryable")
   end
 end

@@ -1,0 +1,60 @@
+<% celebration = flash[:streak_celebration] %>
+<% if celebration.present? && celebration.is_a?(Hash) %>
+  <% streak = celebration["streak"] || celebration[:streak] %>
+  <% milestone = celebration["milestone"] || celebration[:milestone] %>
+  <% freeze_awarded = celebration["freeze_awarded"] || celebration[:freeze_awarded] %>
+  <% freeze_reason = celebration["freeze_reason"] || celebration[:freeze_reason] %>
+  <% freezes_available = celebration["freezes_available"] || celebration[:freezes_available] %>
+  <% max_freezes = celebration["max_freezes"] || celebration[:max_freezes] %>
+
+  <dialog id="streak-celebration-modal" class="modal modal-bottom sm:modal-middle" open>
+    <div class="modal-box max-w-sm mx-auto bg-base-100 rounded-t-3xl sm:rounded-3xl p-6 text-center border border-warning/30 shadow-2xl relative overflow-hidden">
+      <div class="mx-auto w-20 h-20 rounded-full bg-gradient-to-br from-warning/30 via-primary/20 to-info/30 flex items-center justify-center mb-4 animate-bounce shadow-inner">
+        <span class="text-4xl"><%= freeze_awarded && !milestone ? "❄️" : "🔥" %></span>
+      </div>
+
+      <% if milestone.present? %>
+        <div class="badge badge-warning badge-sm font-bold uppercase tracking-wider mb-2">
+          Streak Milestone Unlocked!
+        </div>
+        <h3 class="font-serif font-extrabold text-2xl text-base-content">
+          <%= milestone %>-Day Reading Streak!
+        </h3>
+        <p class="text-sm text-base-content/70 mt-2">
+          Consistency builds lasting habits. Keep showing up in the Word each day!
+        </p>
+      <% elsif freeze_awarded %>
+        <div class="badge badge-info badge-sm font-bold uppercase tracking-wider mb-2">
+          Streak Shield Earned!
+        </div>
+        <h3 class="font-serif font-extrabold text-2xl text-base-content">
+          +1 Streak Freeze
+        </h3>
+      <% end %>
+
+      <% if freeze_awarded %>
+        <div class="mt-4 bg-info/10 border border-info/30 rounded-2xl p-3.5 text-xs text-base-content/80">
+          <div class="font-bold text-info flex items-center justify-center gap-1.5 text-sm mb-1">
+            <span>❄️</span>
+            <span><%= freeze_reason || "+1 Streak Freeze Earned!" %></span>
+          </div>
+          <div>
+            You now have <strong><%= freezes_available %>/<%= max_freezes %></strong> Streak Freezes ready to protect your streak and group stats.
+          </div>
+        </div>
+      <% end %>
+
+      <div class="mt-6">
+        <form method="dialog">
+          <button class="btn btn-primary w-full rounded-xl font-bold shadow-md">
+            Keep Going! 🙌
+          </button>
+        </form>
+      </div>
+    </div>
+    <form method="dialog" class="modal-backdrop bg-black/50">
+      <button>close</button>
+    </form>
+  </dialog>
+<% end %>
+

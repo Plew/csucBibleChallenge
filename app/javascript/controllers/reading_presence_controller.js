@@ -46,6 +46,10 @@ export default class extends Controller {
     this.subscription = null
     this.currentUsers = []
 
+    if (this.hasAvatarsTarget) {
+      this.avatarsTarget.innerHTML = ""
+    }
+
     this.setupActivityTracking()
     this.setupChannel()
     this.startIntervals()
@@ -55,6 +59,10 @@ export default class extends Controller {
     this.cleanupActivityTracking()
     this.stopIntervals()
     this.cleanupChannel()
+    if (this.hasAvatarsTarget) {
+      this.avatarsTarget.innerHTML = ""
+    }
+    this.currentUsers = []
   }
 
   setupActivityTracking() {
@@ -184,23 +192,24 @@ export default class extends Controller {
 
     const container = this.avatarsTarget
     const wrapper = this.hasContainerTarget ? this.containerTarget : container
-    const newUserIds = new Set(users.map(u => u.id))
-    const existingUserIds = new Set(this.currentUsers.map(u => u.id))
+    // Deduplicate incoming users array by id
+    const uniqueUsers = Array.from(new Map(users.map(u => [String(u.id), u])).values())
+    const newUserIds = new Set(uniqueUsers.map(u => String(u.id)))
 
-    // Remove avatars for users who left
-    this.currentUsers.forEach(user => {
-      if (!newUserIds.has(user.id)) {
-        const avatar = container.querySelector(`[data-user-id="${user.id}"]`)
-        if (avatar) {
-          avatar.classList.add("presence-avatar-exit")
-          setTimeout(() => avatar.remove(), 200)
-        }
+    // Remove any DOM avatars for users who left (checks actual DOM nodes, preventing Turbo cache duplicates)
+    container.querySelectorAll("[data-user-id]").forEach(avatar => {
+      if (!newUserIds.has(String(avatar.dataset.userId))) {
+        avatar.classList.add("presence-avatar-exit")
+        setTimeout(() => avatar.remove(), 200)
       }
     })
 
-    // Add avatars for new users
-    users.forEach((user, index) => {
-      if (!existingUserIds.has(user.id)) {
+    // Add avatars for new users only if not already present in DOM
+    uniqueUsers.forEach((user, index) => {
+      const existingAvatar = container.querySelector(`[data-user-id="${user.id}"]`)
+      if (existingAvatar) {
+        existingAvatar.classList.remove("presence-avatar-exit")
+      } else {
         const avatar = this.createAvatarElement(user, index)
         avatar.classList.add("presence-avatar-enter")
         container.appendChild(avatar)
@@ -212,9 +221,9 @@ export default class extends Controller {
       }
     })
 
-    this.currentUsers = users
+    this.currentUsers = uniqueUsers
 
-    if (users.length === 0) {
+    if (uniqueUsers.length === 0) {
       wrapper.classList.add("hidden")
       if (wrapper !== container) container.classList.add("hidden")
     } else {

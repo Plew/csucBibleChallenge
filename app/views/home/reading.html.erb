@@ -1,5 +1,137 @@
 <div class="container mx-auto">
   <% if @user_challenge %>
+    <%# Streak & Freeze Status Pill Bar %>
+    <div class="flex flex-wrap items-center justify-center gap-2 mb-3 px-2">
+      <button type="button"
+              onclick="document.getElementById('streak-freeze-modal').showModal()"
+              class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer shadow-xs <%= @current_streak.to_i > 0 ? 'bg-warning/15 text-warning-content border-warning/40 hover:bg-warning/25' : 'bg-base-200/80 text-base-content/70 border-base-300 hover:bg-base-200' %>">
+        <span class="text-sm leading-none">🔥</span>
+        <span><%= @current_streak.to_i %> Day Streak</span>
+      </button>
+
+      <% if @user_challenge.streak_freezes_enabled? %>
+        <button type="button"
+                onclick="document.getElementById('streak-freeze-modal').showModal()"
+                class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold border transition-all cursor-pointer shadow-xs <%= @freezes_available.to_i > 0 ? 'bg-info/15 text-info border-info/30 hover:bg-info/25' : 'bg-base-200/80 text-base-content/60 border-base-300 hover:bg-base-200' %>">
+          <span class="text-sm leading-none">❄️</span>
+          <span><%= @freezes_available.to_i %>/<%= @max_freezes.to_i %> Freezes</span>
+        </button>
+
+        <% if @freeze_week_progress.present? %>
+          <button type="button"
+                  onclick="document.getElementById('streak-freeze-modal').showModal()"
+                  class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-primary/10 text-primary border border-primary/25 hover:bg-primary/20 transition-all cursor-pointer shadow-xs">
+            <span>🎯 Bonus Freeze Week: <%= @freeze_week_progress[:completed_days] %>/<%= @freeze_week_progress[:total_days] %></span>
+            <% if @freeze_week_progress[:already_rewarded] %>
+              <span class="badge badge-xs badge-success">Earned!</span>
+            <% end %>
+          </button>
+        <% end %>
+      <% end %>
+    </div>
+
+    <%# Streak & Freeze Info Modal %>
+    <dialog id="streak-freeze-modal" class="modal modal-bottom sm:modal-middle">
+      <div class="modal-box max-w-md bg-base-100 rounded-t-3xl sm:rounded-3xl p-6 border border-base-200 shadow-2xl">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="font-serif font-bold text-xl flex items-center gap-2">
+            <span>🔥</span>
+            <span>Reading Streak & Shields</span>
+          </h3>
+          <form method="dialog">
+            <button class="btn btn-sm btn-circle btn-ghost">✕</button>
+          </form>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 mb-5">
+          <div class="bg-warning/10 border border-warning/30 rounded-2xl p-3.5 text-center">
+            <div class="text-2xl font-extrabold text-base-content flex items-center justify-center gap-1">
+              <span>🔥</span>
+              <span><%= @current_streak.to_i %></span>
+            </div>
+            <div class="text-xs text-base-content/70 font-medium mt-0.5">Current Streak</div>
+            <div class="text-[11px] text-base-content/50 mt-0.5">Best: <%= @longest_streak.to_i %> days</div>
+          </div>
+
+          <% if @user_challenge.streak_freezes_enabled? %>
+            <div class="bg-info/10 border border-info/30 rounded-2xl p-3.5 text-center">
+              <div class="text-2xl font-extrabold text-info flex items-center justify-center gap-1">
+                <% @max_freezes.to_i.times do |i| %>
+                  <span class="<%= i < @freezes_available.to_i ? 'opacity-100 scale-105' : 'opacity-25 grayscale' %>">❄️</span>
+                <% end %>
+              </div>
+              <div class="text-xs text-base-content/70 font-medium mt-0.5"><%= @freezes_available.to_i %> of <%= @max_freezes.to_i %> Streak Freezes</div>
+              <div class="text-[11px] text-base-content/50 mt-0.5">Auto-protects missed days</div>
+            </div>
+          <% else %>
+            <div class="bg-base-200/70 border border-base-300 rounded-2xl p-3.5 text-center">
+              <div class="text-2xl font-extrabold text-base-content"><%= @longest_streak.to_i %></div>
+              <div class="text-xs text-base-content/70 font-medium mt-0.5">Longest Streak</div>
+            </div>
+          <% end %>
+        </div>
+
+        <% if @user_challenge.streak_freezes_enabled? %>
+          <% if @freeze_week_progress.present? %>
+            <div class="bg-primary/10 border border-primary/25 rounded-2xl p-4 mb-4">
+              <div class="flex items-center justify-between text-xs font-bold text-primary mb-1">
+                <span>🎯 Active Bonus Freeze Week (<%= @freeze_week_progress[:label] %>)</span>
+                <span><%= @freeze_week_progress[:completed_days] %>/<%= @freeze_week_progress[:total_days] %> Days</span>
+              </div>
+              <progress class="progress progress-primary w-full h-2" value="<%= @freeze_week_progress[:completed_days] %>" max="<%= @freeze_week_progress[:total_days] %>"></progress>
+              <p class="text-[11px] text-base-content/70 mt-1.5">
+                <% if @freeze_week_progress[:already_rewarded] %>
+                  You completed 100% of this week's readings and earned a +1 Streak Freeze!
+                <% else %>
+                  Complete 100% of scheduled readings on time this week to earn <strong>+1 Streak Freeze</strong>!
+                <% end %>
+              </p>
+            </div>
+          <% end %>
+
+          <div class="space-y-2.5 text-xs text-base-content/80 bg-base-200/50 rounded-2xl p-4 border border-base-200">
+            <div class="font-bold text-base-content uppercase tracking-wider text-[11px]">How Streak Freezes Work</div>
+            <p class="leading-relaxed">
+              <strong>❄️ Automatic Shield:</strong> If you have an active streak and miss a day, a Streak Freeze is automatically used to protect your streak, your <strong>On-Target %</strong>, and your <strong>Group's stats</strong>.
+            </p>
+            <ul class="space-y-1 list-disc list-inside text-base-content/70">
+              <% if @user_challenge.freeze_milestone_interval.to_i > 0 %>
+                <li>Earn <strong>+1 Freeze</strong> every <strong><%= @user_challenge.freeze_milestone_interval %> consecutive days</strong> of on-time reading.</li>
+              <% end %>
+              <% if @user_challenge.freeze_reward_weeks_list.any? %>
+                <li>Complete <strong>100%</strong> during designated Bonus Freeze Weeks for <strong>+1 Freeze</strong>.</li>
+              <% end %>
+              <% if @user_challenge.freeze_comeback_grace? %>
+                <li><strong>Comeback Grace:</strong> If you run out of freezes and miss a day, logging an on-time reading grants a recovery shield.</li>
+              <% end %>
+            </ul>
+          </div>
+
+          <% if @recent_freezes_used.present? %>
+            <div class="mt-4">
+              <div class="text-[11px] font-bold uppercase tracking-wider text-base-content/50 mb-1.5">Recently Protected Days</div>
+              <div class="flex flex-wrap gap-1.5">
+                <% @recent_freezes_used.each do |sf| %>
+                  <span class="badge badge-info badge-outline badge-sm gap-1">
+                    ❄️ <%= sf.used_on_date.strftime("%b %-d") %>
+                  </span>
+                <% end %>
+              </div>
+            </div>
+          <% end %>
+        <% end %>
+
+        <div class="modal-action mt-5">
+          <form method="dialog" class="w-full">
+            <button class="btn btn-primary btn-sm w-full rounded-xl">Got it</button>
+          </form>
+        </div>
+      </div>
+      <form method="dialog" class="modal-backdrop">
+        <button>close</button>
+      </form>
+    </dialog>
+
     <div class="flex items-center justify-between mb-4 px-2">
       <!-- Previous Day Arrow -->
       <a href="/reading?date=<%= @previous_date %>" class="flex-shrink-0 p-2 hover:bg-base-200 rounded-full transition-colors">
@@ -90,7 +222,7 @@
         reading_id: @selected_reading.id
       ) %>
 
-      <div class="flex justify-center mt-4 mb-4">
+      <div class="flex flex-col items-center justify-center mt-4 mb-4 gap-2">
         <% if reading_is_completed %>
           <button class="btn btn-outline btn-success" disabled>
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 mr-2" viewBox="0 0 20 20" fill="currentColor">
@@ -101,10 +233,23 @@
         <% else %>
           <% date_param = @selected_date != Time.current.in_time_zone(@user_challenge.timezone).to_date ? { date: @selected_date } : {} %>
           <%= button_to user_readings_path(reading_id: @selected_reading.id, **date_param), method: :post, class: "btn btn-success" do %>
-            <%= t('reading.mark_as_read') %>
+            <% if @selected_readings.present? && @selected_readings.count > 1 %>
+              <%= t('reading.mark_as_read') %> (<%= @selected_reading_title %>)
+            <% else %>
+              <%= t('reading.mark_as_read') %>
+            <% end %>
             <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 ml-2" viewBox="0 0 20 20" fill="currentColor">
               <path fill-rule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clip-rule="evenodd" />
             </svg>
+          <% end %>
+        <% end %>
+
+        <% if @selected_readings.present? && @selected_readings.count > 1 %>
+          <% completed_for_day = @selected_readings.count { |r| current_user.user_readings.exists?(reading_id: r.id) } %>
+          <% if completed_for_day > 0 && completed_for_day < @selected_readings.count %>
+            <p class="text-xs text-warning-content bg-warning/15 border border-warning/30 rounded-full px-3 py-1 font-medium">
+              <%= completed_for_day %> of <%= @selected_readings.count %> chapters marked as read for this day — mark all <%= @selected_readings.count %> to complete today's reading!
+            </p>
           <% end %>
         <% end %>
       </div>

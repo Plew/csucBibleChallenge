@@ -7,10 +7,19 @@ RSpec.describe ReadingPresenceChannel, type: :channel do
   let(:reading) { create(:reading) }
 
   before do
+    create(:user_challenge_enrollment, user: user, challenge: reading.challenge)
     stub_connection current_user: user
   end
 
   describe "#subscribed" do
+    it "rejects subscription for a user not enrolled in the reading's challenge" do
+      outsider = create(:user)
+      stub_connection current_user: outsider
+
+      subscribe(reading_id: reading.id)
+
+      expect(subscription).to be_rejected
+    end
     it "subscribes to the reading's presence stream" do
       subscribe(reading_id: reading.id)
 

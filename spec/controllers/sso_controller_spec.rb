@@ -9,13 +9,38 @@ RSpec.describe SsoController, type: :controller do
   let(:challenge) { create(:challenge) }
 
   def build_jwt(payload, key = secret)
+    full_payload = { aud: "andgodsaid.org" }.merge(payload)
     header = Base64.urlsafe_encode64({ alg: "HS256", typ: "JWT" }.to_json, padding: false)
-    body = Base64.urlsafe_encode64(payload.to_json, padding: false)
+    body = Base64.urlsafe_encode64(full_payload.to_json, padding: false)
     sig = Base64.urlsafe_encode64(OpenSSL::HMAC.digest("sha256", key, "#{header}.#{body}"), padding: false)
     "#{header}.#{body}.#{sig}"
   end
 
+  before do
+    allow(controller).to receive(:sso_secret).and_return(secret)
+  end
+
   describe 'GET #authorize' do
+    let!(:authorized_connection) do
+      CampusConnection.create!(
+        user: user,
+        campus_name: 'Campus Hub',
+        hub_url: 'https://campushub.org',
+        callback_url: 'https://campushub.org/sso/callback',
+        sso_secret: secret,
+        approved_at: Time.current
+      )
+    end
+
+    context 'when return_to is not a registered callback URL' do
+      before { session[:user_id] = user.id }
+
+      it 'rejects arbitrary destinations with bad_request' do
+        get :authorize, params: { return_to: 'https://evil.example/steal' }
+        expect(response).to have_http_status(:bad_request)
+      end
+    end
+
     context 'when user is not logged in' do
       it 'stores return_to in session and redirects to login' do
         get :authorize, params: { return_to: 'https://campushub.org/sso/callback' }
@@ -176,13 +201,39 @@ RSpec.describe SsoController, type: :controller do
           user: user,
           campus_name: 'Christian Students at UC',
           hub_url: 'https://uc-campushub.org',
+          callback_url: 'https://uc-campushub.org/sso/callback',
           sso_secret: 'campus_specific_secret_999',
-          challenge: challenge
+          challenge: challenge,
+          approved_at: Time.current
         )
+      end
+
+      it "rejects a campus claim to an existing account without that account's session" do
+        token = build_jwt({ sub: "new-subject", email: user.email, campus_url: campus_connection.hub_url,
+          exp: 5.minutes.from_now.to_i }, campus_connection.sso_secret)
+        get :login, params: { token: token }
+        expect(session[:user_id]).to be_nil
+        expect(SsoIdentity.count).to eq(0)
+      end
+
+      it "rejects an unapproved campus" do
+        campus_connection.update!(approved_at: nil)
+        token = build_jwt({ sub: "student", email: "new@example.com", campus_url: campus_connection.hub_url,
+          exp: 5.minutes.from_now.to_i }, campus_connection.sso_secret)
+        expect { get :login, params: { token: token } }.not_to change(User, :count)
+        expect(session[:user_id]).to be_nil
+      end
+
+      it "rejects tokens intended for another audience" do
+        token = build_jwt({ sub: "student", email: "new@example.com", campus_url: campus_connection.hub_url,
+          aud: "another-app", exp: 5.minutes.from_now.to_i }, campus_connection.sso_secret)
+        get :login, params: { token: token }
+        expect(session[:user_id]).to be_nil
       end
 
       it 'verifies token signed with campus secret and auto-enrolls in campus challenge' do
         token = build_jwt({
+          sub: 'campus-student-42',
           email: 'student@uc.edu',
           campus_url: 'https://uc-campushub.org',
           exp: 1.hour.from_now.to_i

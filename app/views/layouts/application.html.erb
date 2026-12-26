@@ -120,9 +120,12 @@
   <%# Flash Messages Container %>
   <div id="flash_messages" class="fixed top-4 left-4 right-4 md:top-auto md:bottom-6 md:right-6 md:left-auto md:max-w-md z-50 space-y-2 pointer-events-none">
     <% flash.each do |type, message| %>
+      <% next if type.to_s == "streak_celebration" %>
       <%= render "layouts/flash_message", type: type, message: message %>
     <% end %>
   </div>
+
+  <%= render "shared/streak_celebration" %>
 
   <% if logged_in? && !embedded? %>
     <%= render "shared/pwa_prompts" %>

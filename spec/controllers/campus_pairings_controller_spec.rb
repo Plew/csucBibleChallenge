@@ -1,7 +1,7 @@
 require 'rails_helper'
 
 RSpec.describe CampusPairingsController, type: :controller do
-  let(:user) { create(:user) }
+  let(:user) { create(:user, admin: true) }
   let(:challenge) { create(:challenge, name: "New Testament 2026") }
 
   before do
@@ -94,6 +94,22 @@ RSpec.describe CampusPairingsController, type: :controller do
       expect(existing.campus_name).to eq("Updated Campus Name")
       expect(existing.sso_secret).to eq("new_secret_456")
       expect(existing.challenge).to eq(challenge)
+    end
+    it "forbids non-admin users from pairing" do
+      non_admin = create(:user, admin: false)
+      session[:user_id] = non_admin.id
+
+      expect {
+        post :create, params: {
+          campus_name: "Unauthorized Campus",
+          hub_url: "https://evil-campushub.org",
+          secret: "stolen_secret",
+          nonce: "nonce123",
+          callback_url: "https://evil-campushub.org/callback"
+        }
+      }.not_to change(CampusConnection, :count)
+
+      expect(response).to have_http_status(:forbidden)
     end
   end
 end

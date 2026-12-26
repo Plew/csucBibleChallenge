@@ -55,13 +55,26 @@ class ReadingPresence
       user_ids = active_user_ids(reading_id)
       return [] if user_ids.empty?
 
-      User.where(id: user_ids).map do |user|
+      User.where(id: user_ids).order(:id).limit(40).includes(avatar_attachment: :blob).map do |user|
         {
           id: user.id,
           username: user.username,
           avatar_url: avatar_url_for(user)
         }
       end
+    end
+
+    def broadcast_if_changed(reading_id)
+      # Cross-process conditional update caps snapshot work to once per five seconds per reading.
+      claimed = Reading.where(id: reading_id).where("presence_broadcast_at IS NULL OR presence_broadcast_at < ?", 5.seconds.ago)
+        .update_all(presence_broadcast_at: Time.current)
+      return if claimed.zero?
+      ids = active_user_ids(reading_id).sort
+      digest = Digest::SHA256.hexdigest(ids.join(","))
+      return if Reading.where(id: reading_id, presence_digest: digest).exists?
+      Reading.where(id: reading_id).update_all(presence_digest: digest)
+      ActionCable.server.broadcast("reading_#{reading_id}_presence",
+        { type: "presence_update", users: active_users_data(reading_id), total: ids.size })
     end
 
     def color_for_username(username)

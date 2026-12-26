@@ -1,3 +1,5 @@
+require_relative "../../lib/resilient_file_store"
+
 require "active_support/core_ext/integer/time"
 
 Rails.application.configure do
@@ -29,7 +31,7 @@ Rails.application.configure do
   end
 
   # Change to :null_store to avoid any caching.
-  config.cache_store = :file_store, Rails.root.join("tmp", "cache")
+  config.cache_store = ResilientFileStore.new(Rails.root.join("tmp", "cache"))
 
   # Store uploaded files on the local file system (see config/storage.yml for options).
   config.active_storage.service = :local

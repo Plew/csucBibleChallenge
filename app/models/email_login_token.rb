@@ -6,6 +6,7 @@ class EmailLoginToken < ApplicationRecord
   validates :token, presence: true, uniqueness: true
 
   before_validation :generate_token, on: :create
+  before_validation -> { self.session_version = user.session_version if user }, on: :create
 
   scope :unused, -> { where(clicked_at: nil) }
   scope :recent, -> { where("created_at > ?", 7.days.ago) }
@@ -19,7 +20,7 @@ class EmailLoginToken < ApplicationRecord
   end
 
   def valid_for_login?
-    created_at > 7.days.ago
+    created_at > 7.days.ago && session_version == user.session_version
   end
 
   private

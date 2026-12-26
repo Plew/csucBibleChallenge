@@ -20,11 +20,106 @@ module ApplicationHelper
     "diamond" => "\u{1F48E}",
     "megaphone" => "\u{1F4E3}",
     "broken_heart" => "\u{1F494}",
-    "detective" => "\u{1F575}\uFE0F"
+    "detective" => "\u{1F575}\uFE0F",
+    "stopwatch" => "\u23F1\uFE0F",
+    "atom" => "\u269B\uFE0F",
+    "crowd" => "\u{1F31F}",
+    "handshake" => "\u{1F91D}",
+    "lantern" => "\u{1F526}",
+    "bolt" => "\u26A1",
+    "scroll" => "\u{1F4DC}",
+    "crown" => "\u{1F451}",
+    "shield" => "\u{1F6E1}\uFE0F",
+    "trophy" => "\u{1F3C6}",
+    "sparkles" => "\u2728",
+    "snowflake" => "\u2744\uFE0F"
   }.freeze
 
   def badge_icon(icon_key)
     BADGE_ICONS[icon_key.to_s] || "\u{1F3C6}"
+  end
+
+  # Batch-preloads equipped badges and current streaks for a collection of users
+  # so rendering user_with_flair in lists avoids N+1 queries.
+  def preload_user_flair_data(users, challenge = nil)
+    users = Array(users).compact.uniq(&:id)
+    return if users.empty?
+
+    challenge ||= active_challenge_for_nav
+    @_flair_badges_cache ||= {}
+    @_flair_streaks_cache ||= {}
+
+    users_with_key = users.select { |u| u.respond_to?(:equipped_badge_key) && u.equipped_badge_key.present? }
+    if users_with_key.any?
+      badge_scope = UserBadge.where(user_id: users_with_key.map(&:id))
+      badge_scope = badge_scope.where(challenge_id: challenge.id) if challenge
+      earned_pairs = badge_scope.pluck(:user_id, :badge_key).to_set
+
+      users_with_key.each do |u|
+        cache_key = [ challenge&.id, u.id ]
+        badge = BadgeCatalog.find(u.equipped_badge_key)
+        @_flair_badges_cache[cache_key] = (badge && earned_pairs.include?([ u.id, badge.key ])) ? badge : false
+      end
+    end
+
+    if challenge
+      missing_streak_ids = users.map(&:id).reject { |uid| @_flair_streaks_cache.key?([ challenge.id, uid ]) }
+      if missing_streak_ids.any?
+        StreakService.batch_current_streaks(missing_streak_ids, challenge).each do |uid, val|
+          @_flair_streaks_cache[[ challenge.id, uid ]] = val
+        end
+      end
+    end
+  end
+
+  # Renders a username alongside their equipped badge icon and active reading streak
+  def user_with_flair(user, challenge = nil, streak: nil, show_streak: true)
+    return "" unless user
+
+    challenge ||= active_challenge_for_nav
+    parts = [ content_tag(:span, user.username, class: "truncate") ]
+
+    if user.respond_to?(:equipped_badge_key) && user.equipped_badge_key.present?
+      @_flair_badges_cache ||= {}
+      badge_cache_key = [ challenge&.id, user.id ]
+      badge = if @_flair_badges_cache.key?(badge_cache_key)
+        @_flair_badges_cache[badge_cache_key] || nil
+      else
+        resolved = user.equipped_badge(challenge)
+        @_flair_badges_cache[badge_cache_key] = resolved || false
+        resolved
+      end
+
+      if badge
+        badge_title = I18n.t("badges.#{badge.key}.name", default: badge.key.humanize)
+        parts << content_tag(
+          :span,
+          badge_icon(badge.icon),
+          class: "inline-flex items-center text-sm leading-none shrink-0 cursor-help",
+          title: "#{badge_title} — #{I18n.t("badges.#{badge.key}.description", default: '')}"
+        )
+      end
+    end
+
+    if show_streak && challenge
+      resolved_streak = if !streak.nil?
+        streak.to_i
+      else
+        @_flair_streaks_cache ||= {}
+        @_flair_streaks_cache[[ challenge.id, user.id ]] ||= StreakService.new(user, challenge).current_streak
+      end
+
+      if resolved_streak > 0
+        parts << content_tag(
+          :span,
+          "🔥#{resolved_streak}",
+          class: "inline-flex items-center gap-0.5 text-[11px] font-bold text-warning-content bg-warning/20 border border-warning/30 px-1.5 py-0.5 rounded-full leading-none shrink-0",
+          title: "#{resolved_streak}-day reading streak"
+        )
+      end
+    end
+
+    content_tag(:span, safe_join(parts, " "), class: "inline-flex items-center gap-1 min-w-0 max-w-full")
   end
 
   def country_flag_emoji(code)
@@ -126,15 +221,15 @@ module ApplicationHelper
         variant =
           case size_key.to_sym
           when :tiny
-            user.avatar.variant(:thumb).processed
+            user.avatar.variant(:thumb)
           when :large
-            user.avatar.variant(:large).processed
+            user.avatar.variant(:large)
           when :xlarge
-            user.avatar.variant(:xlarge).processed
+            user.avatar.variant(:xlarge)
           when :xxlarge
-            user.avatar.variant(:xxlarge).processed
+            user.avatar.variant(:xxlarge)
           else
-            user.avatar.variant(:medium).processed
+            user.avatar.variant(:medium)
           end
         image_tag(variant, options)
       rescue ActiveStorage::FileNotFoundError, ActiveStorage::InvariableError

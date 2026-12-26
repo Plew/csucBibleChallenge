@@ -1250,6 +1250,47 @@ en:
     just_sus:
       name: "Just Sus"
       description: "Log 25+ chapters in a single day"
+    clockwork:
+      name: "Like Clockwork"
+      description: "Log readings within the same 30-minute daily window across 7 days"
+    atomic_clock:
+      name: "Atomic Clock"
+      description: "Log readings within the same 15-minute daily window across 7 days"
+    crowd_reader:
+      name: "Cloud of Witnesses"
+      description: "Complete your reading while 10+ other people are actively reading too"
+    gathered_together:
+      name: "Two or Three Gathered"
+      description: "Complete your reading while 2+ other people are actively reading too"
+    watchman:
+      name: "Watchman"
+      description: "Poke an unread group member after 9 PM who then finishes before midnight, 3 times"
+    quick_responder:
+      name: "Wide Awake"
+      description: "Complete your daily reading within 30 minutes of being poked"
+    book_finisher:
+      name: "Book Finisher"
+      description: "Complete every chapter of a full book of the Bible in the challenge"
+    finished_the_race:
+      name: "Finished the Race"
+      description: "Complete 100% of all scheduled readings in the challenge"
+    group_full_accord:
+      name: "Full Accord"
+      description: "Be in a group of 4+ members where 100% of the group reads on time for 7 consecutive days"
+    first_fruits:
+      name: "First Fruits"
+      description: "Be the very first person in the challenge to complete the day's scheduled reading, 3 times"
+    unfrozen_14:
+      name: "Pure Streak"
+      description: "Reach a 14-day on-time reading streak without using any Streak Freezes"
+    saved_by_grace:
+      name: "Saved by Grace"
+      description: "Have a Streak Freeze save your streak and come back the very next day to keep it going"
+    equip: "Display Next to Name"
+    equipped: "Displayed Next to Name"
+    unequip: "Remove from Name"
+    equipped_notice: "%{badge} is now displayed next to your username!"
+    unequipped_notice: "Badge removed from your username."
 
   # Pokes
   pokes:

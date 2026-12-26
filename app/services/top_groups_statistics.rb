@@ -15,21 +15,24 @@ class TopGroupsStatistics
 
     today = Time.current.in_time_zone(@challenge.timezone).to_date
 
-    # Single query: today's reading
-    todays_reading = @challenge.readings.find_by(scheduled_date: today)
+    # Single query: all readings scheduled for today (supports multi-chapter days)
+    todays_reading_ids = @challenge.readings.where(scheduled_date: today).pluck(:id)
 
     # Single query: load all groups with user counts
-    groups = @challenge.groups.includes(:users)
+    groups = @challenge.groups.includes(users: { avatar_attachment: :blob })
     return [] if groups.empty?
 
-    if todays_reading
-      # Single query: batch get all completions for today's reading
-      completed_user_ids = UserReading
-        .where(reading_id: todays_reading.id)
-        .pluck(:user_id)
+    completed_user_ids = if todays_reading_ids.any?
+      # Single query: users who completed ALL chapters scheduled for today
+      UserReading
+        .where(reading_id: todays_reading_ids)
+        .group(:user_id)
+        .count
+        .select { |_uid, count| count == todays_reading_ids.size }
+        .keys
         .to_set
     else
-      completed_user_ids = Set.new
+      Set.new
     end
 
     groups.map do |group|

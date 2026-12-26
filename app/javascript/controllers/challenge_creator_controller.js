@@ -1,6 +1,8 @@
 import { Controller } from "@hotwired/stimulus"
 
 export default class extends Controller {
+  static values = { readings: Array }
+
   static targets = [
     "startDate",
     "bookCheckbox",
@@ -120,21 +122,21 @@ export default class extends Controller {
   }
 
   setAllDays() {
-    if (this.hasReadingDayCheckboxTargets) {
+    if (this.hasReadingDayCheckboxTarget) {
       this.readingDayCheckboxTargets.forEach(cb => { cb.checked = true })
-    } else if (this.hasSkipDayCheckboxTargets) {
+    } else if (this.hasSkipDayCheckboxTarget) {
       this.skipDayCheckboxTargets.forEach(cb => { cb.checked = false })
     }
     this.updateSchedule()
   }
 
   setWeekdaysOnly() {
-    if (this.hasReadingDayCheckboxTargets) {
+    if (this.hasReadingDayCheckboxTarget) {
       this.readingDayCheckboxTargets.forEach(cb => {
         const wday = parseInt(cb.dataset.wday)
         cb.checked = (wday >= 1 && wday <= 5) // Mon (1) through Fri (5)
       })
-    } else if (this.hasSkipDayCheckboxTargets) {
+    } else if (this.hasSkipDayCheckboxTarget) {
       this.skipDayCheckboxTargets.forEach(cb => {
         const wday = parseInt(cb.dataset.wday)
         cb.checked = (wday === 0 || wday === 6) // Skip Sun and Sat
@@ -144,12 +146,12 @@ export default class extends Controller {
   }
 
   setSkipSundays() {
-    if (this.hasReadingDayCheckboxTargets) {
+    if (this.hasReadingDayCheckboxTarget) {
       this.readingDayCheckboxTargets.forEach(cb => {
         const wday = parseInt(cb.dataset.wday)
         cb.checked = (wday !== 0) // Mon-Sat checked, Sun unchecked
       })
-    } else if (this.hasSkipDayCheckboxTargets) {
+    } else if (this.hasSkipDayCheckboxTarget) {
       this.skipDayCheckboxTargets.forEach(cb => {
         const wday = parseInt(cb.dataset.wday)
         cb.checked = (wday === 0) // Skip Sun
@@ -225,10 +227,16 @@ export default class extends Controller {
     const startDate = this.startDateTarget.value
     const selectedBooks = this.getSelectedBooks()
 
-    if (!startDate || selectedBooks.length === 0) {
+    if (!startDate || (selectedBooks.length === 0 && this.readingsValue.length === 0)) {
       if (this.hasSchedulePreviewTarget) {
         this.schedulePreviewTarget.style.display = "none"
       }
+      return
+    }
+
+    if (this.getSkipDays().length === 7) {
+      if (this.hasSchedulePreviewTarget) this.schedulePreviewTarget.style.display = "block"
+      if (this.hasScheduleContentTarget) this.scheduleContentTarget.textContent = "Choose at least one reading day to preview the schedule."
       return
     }
 
@@ -251,13 +259,13 @@ export default class extends Controller {
   }
 
   getSkipDays() {
-    if (this.hasReadingDayCheckboxTargets) {
+    if (this.hasReadingDayCheckboxTarget) {
       const readingDays = this.readingDayCheckboxTargets
         .filter(cb => cb.checked)
         .map(cb => parseInt(cb.dataset.wday))
       return [0, 1, 2, 3, 4, 5, 6].filter(day => !readingDays.includes(day))
     }
-    if (this.hasSkipDayCheckboxTargets) {
+    if (this.hasSkipDayCheckboxTarget) {
       return this.skipDayCheckboxTargets
         .filter(cb => cb.checked)
         .map(cb => parseInt(cb.dataset.wday))
@@ -292,12 +300,12 @@ export default class extends Controller {
 
   generateSchedule(startDateStr, selectedBooks) {
     const startDate = this.parseLocalDate(startDateStr)
-    const chaptersPerDay = parseInt(this.hasChaptersPerDayTarget ? this.chaptersPerDayTarget.value : 1) || 1
+    const chaptersPerDay = Math.max(1, parseInt(this.hasChaptersPerDayTarget ? this.chaptersPerDayTarget.value : 1) || 1)
     const skipDays = this.getSkipDays()
     const skipDates = this.getSkipDates()
 
     // Flatten all chapters in sequence
-    const allChapters = []
+    const allChapters = this.hasReadingsValue ? this.readingsValue.map(reading => ({ ...reading })) : []
     selectedBooks.forEach(book => {
       for (let ch = 1; ch <= book.chapters; ch++) {
         allChapters.push({
@@ -307,6 +315,8 @@ export default class extends Controller {
         })
       }
     })
+
+    if (skipDays.length === 7 || Number.isNaN(startDate.getTime())) return []
 
     const schedule = []
     let currentDate = new Date(startDate)
@@ -358,7 +368,7 @@ export default class extends Controller {
 
     const readingDaysCount = groupedByDate.size
     const calendarDaysCount = Math.round((endDate - startDate) / (1000 * 60 * 60 * 24)) + 1
-    const chaptersPerDay = parseInt(this.hasChaptersPerDayTarget ? this.chaptersPerDayTarget.value : 1) || 1
+    const chaptersPerDay = Math.max(1, parseInt(this.hasChaptersPerDayTarget ? this.chaptersPerDayTarget.value : 1) || 1)
 
     let html = `
       <div class="stats stats-vertical sm:stats-horizontal shadow mb-6 w-full bg-base-200">

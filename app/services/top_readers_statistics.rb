@@ -29,27 +29,9 @@ class TopReadersStatistics
     # Single query: get all reading IDs for the challenge up to today
     reading_ids = scheduled_query.pluck(:id)
 
-    # Single query: batch completion counts per user
-    completion_counts = UserReading
-      .where(reading_id: reading_ids)
-      .joins("INNER JOIN user_challenge_enrollments ON user_challenge_enrollments.user_id = user_readings.user_id AND user_challenge_enrollments.challenge_id = #{@challenge.id}")
-      .group(:user_id)
-      .count
-
-    # Filter to users with >0 completions and >= the minimum completion percentage
-    qualifying_user_ids = completion_counts.select { |_uid, count|
-      count > 0 && (count >= scheduled_count || (count.to_f / scheduled_count * 100).floor >= @min_completion_percentage)
-    }.keys
-
+    credits = ReadingCreditStatistics.new(@challenge, @challenge.user_challenge_enrollments.pluck(:user_id), @date_range).by_user_id
+    qualifying_user_ids = credits.select { |_, row| row[:actual_completed].positive? && row[:completion_percentage] >= @min_completion_percentage }.keys
     return [] if qualifying_user_ids.empty?
-
-    # Single query: batch on-schedule counts per user
-    on_schedule_counts = UserReading
-      .joins(:reading)
-      .where(reading_id: reading_ids, user_id: qualifying_user_ids)
-      .where("DATE(user_readings.completed_on) = readings.scheduled_date")
-      .group(:user_id)
-      .count
 
     # Single query: most recent reading timestamp per user
     most_recent_readings = UserReading
@@ -63,35 +45,28 @@ class TopReadersStatistics
     # Single query: group names map
     group_names_map = build_group_names_map(qualifying_user_ids)
 
+    # Batch streaks for qualifying users
+    streaks_map = StreakService.batch_current_streaks(qualifying_user_ids, @challenge)
+
     # Build results without any per-user queries
     qualifying_user_ids.filter_map do |user_id|
       user = users[user_id]
       next unless user
 
-      completed = completion_counts[user_id] || 0
-      on_schedule = on_schedule_counts[user_id] || 0
-
-      completion_pct = if completed >= scheduled_count
-        100
-      else
-        (completed.to_f / scheduled_count * 100).floor
-      end
-
-      on_schedule_pct = if scheduled_count.zero?
-        0
-      elsif on_schedule >= scheduled_count
-        100
-      else
-        (on_schedule.to_f / scheduled_count * 100).floor
-      end
+      credit = credits.fetch(user_id)
+      raw_completed = credit[:actual_completed]
+      completed = credit[:completed]
+      completion_pct = credit[:completion_percentage]
+      on_schedule_pct = credit[:on_schedule_percentage]
 
       {
         user: user,
-        total_chapters_read: completed,
+        total_chapters_read: raw_completed,
         chapters_completed: completed,
         chapters_scheduled: scheduled_count,
         completion_percentage: completion_pct,
         on_schedule_percentage: on_schedule_pct,
+        current_streak: streaks_map[user_id] || 0,
         avatar_url: nil,
         group_name: group_names_map[user_id],
         most_recent_reading_at: most_recent_readings[user_id]

@@ -1,4 +1,5 @@
 require "base64"
+require "cgi"
 require "net/http"
 require "ostruct"
 
@@ -25,7 +26,7 @@ class RecoveryVersionClient
   }.freeze
 
   def fetch_chapter(book_number:, chapter_number:)
-    cache_key = "rcv_verses:#{book_number}:#{chapter_number}"
+    cache_key = "rcv_verses:v2:#{book_number}:#{chapter_number}"
 
     Rails.cache.fetch(cache_key, expires_in: 30.minutes) do
       fetch_from_api(book_number, chapter_number)
@@ -136,13 +137,26 @@ class RecoveryVersionClient
 
         OpenStruct.new(
           verse_number: verse_number,
-          verse_text: text
+          verse_text: decode_html_entities(text)
         )
       end
     rescue JSON::ParserError => e
       Rails.logger.error("RecoveryVersionClient JSON parse error: #{e.message}")
       []
     end
+  end
+
+  def decode_html_entities(text)
+    return text if text.blank?
+
+    cleaned = text.to_s
+                  .gsub("&ldquo;", '"')
+                  .gsub("&rdquo;", '"')
+                  .gsub("&lsquo;", "'")
+                  .gsub("&rsquo;", "'")
+                  .gsub("&mdash;", "—")
+                  .gsub("&ndash;", "–")
+    CGI.unescapeHTML(cleaned)
   end
 
   def extract_verse_number(ref)

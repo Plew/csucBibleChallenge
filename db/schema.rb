@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_09_09_164000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_25_180000) do
   create_table "active_storage_attachments", force: :cascade do |t|
     t.bigint "blob_id", null: false
     t.datetime "created_at", null: false
@@ -65,6 +65,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_09_164000) do
   end
 
   create_table "campus_connections", force: :cascade do |t|
+    t.datetime "approved_at"
+    t.string "callback_url"
     t.string "campus_name", null: false
     t.integer "challenge_id"
     t.datetime "created_at", null: false
@@ -85,10 +87,15 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_09_164000) do
     t.integer "creator_id", null: false
     t.text "description"
     t.date "end_date"
+    t.boolean "freeze_comeback_grace", default: true, null: false
+    t.integer "freeze_milestone_interval", default: 7, null: false
+    t.text "freeze_reward_weeks", default: "[]"
     t.boolean "hidden", default: false, null: false
     t.boolean "hide_copyright", default: false, null: false
+    t.integer "initial_streak_freezes", default: 1, null: false
     t.string "invitation_token"
     t.boolean "locked", default: false, null: false
+    t.integer "max_streak_freezes", default: 2, null: false
     t.text "message_of_the_day"
     t.string "name"
     t.text "skip_dates", default: "[]"
@@ -96,6 +103,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_09_164000) do
     t.date "start_date"
     t.date "stats_end_date"
     t.date "stats_start_date"
+    t.boolean "streak_freezes_enabled", default: false, null: false
     t.string "timezone"
     t.datetime "updated_at", null: false
     t.boolean "verse_comments_enabled", default: true, null: false
@@ -110,6 +118,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_09_164000) do
     t.datetime "created_at", null: false
     t.integer "reading_id", null: false
     t.datetime "sent_at"
+    t.integer "session_version", default: 0, null: false
     t.string "token", null: false
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false
@@ -161,6 +170,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_09_164000) do
     t.index ["token"], name: "index_groups_on_token", unique: true
   end
 
+  create_table "notification_deliveries", force: :cascade do |t|
+    t.integer "attempts", default: 0, null: false
+    t.datetime "available_at", null: false
+    t.integer "challenge_id"
+    t.string "channel", null: false
+    t.datetime "created_at", null: false
+    t.string "deduplication_key", null: false
+    t.datetime "delivered_at"
+    t.datetime "expires_at", null: false
+    t.string "kind", null: false
+    t.string "last_error"
+    t.datetime "locked_at"
+    t.json "payload", default: {}, null: false
+    t.integer "push_subscription_id"
+    t.string "status", default: "pending", null: false
+    t.datetime "updated_at", null: false
+    t.integer "user_id", null: false
+    t.index ["challenge_id"], name: "index_notification_deliveries_on_challenge_id"
+    t.index ["deduplication_key"], name: "index_notification_deliveries_on_deduplication_key", unique: true
+    t.index ["push_subscription_id"], name: "index_notification_deliveries_on_push_subscription_id"
+    t.index ["status", "available_at"], name: "index_notification_deliveries_on_status_and_available_at"
+    t.index ["user_id"], name: "index_notification_deliveries_on_user_id"
+  end
+
   create_table "pokes", force: :cascade do |t|
     t.integer "challenge_id", null: false
     t.datetime "created_at", null: false
@@ -176,10 +209,12 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_09_164000) do
   create_table "push_subscriptions", force: :cascade do |t|
     t.string "auth_key", null: false
     t.datetime "created_at", null: false
+    t.string "device_token"
     t.string "endpoint", null: false
     t.string "p256dh_key", null: false
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false
+    t.index ["device_token"], name: "index_push_subscriptions_on_device_token", unique: true
     t.index ["endpoint"], name: "index_push_subscriptions_on_endpoint", unique: true
     t.index ["user_id"], name: "index_push_subscriptions_on_user_id"
   end
@@ -201,6 +236,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_09_164000) do
     t.integer "challenge_id", null: false
     t.integer "chapter_number"
     t.datetime "created_at", null: false
+    t.datetime "presence_broadcast_at"
+    t.string "presence_digest"
     t.date "scheduled_date"
     t.datetime "updated_at", null: false
     t.index ["challenge_id"], name: "index_readings_on_challenge_id"
@@ -370,6 +407,28 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_09_164000) do
     t.index ["challenge_id"], name: "index_sprints_on_challenge_id"
   end
 
+  create_table "sso_identities", force: :cascade do |t|
+    t.integer "campus_connection_id", null: false
+    t.datetime "created_at", null: false
+    t.string "subject", null: false
+    t.datetime "updated_at", null: false
+    t.integer "user_id", null: false
+    t.index ["campus_connection_id", "subject"], name: "index_sso_identities_on_campus_connection_id_and_subject", unique: true
+    t.index ["campus_connection_id"], name: "index_sso_identities_on_campus_connection_id"
+    t.index ["user_id"], name: "index_sso_identities_on_user_id"
+  end
+
+  create_table "streak_freezes", force: :cascade do |t|
+    t.integer "challenge_id", null: false
+    t.datetime "created_at", null: false
+    t.string "reason", default: "auto", null: false
+    t.datetime "updated_at", null: false
+    t.date "used_on_date", null: false
+    t.integer "user_id", null: false
+    t.index ["challenge_id", "used_on_date"], name: "index_streak_freezes_on_challenge_id_and_used_on_date"
+    t.index ["user_id", "challenge_id", "used_on_date"], name: "index_streak_freezes_uniqueness", unique: true
+  end
+
   create_table "user_badges", force: :cascade do |t|
     t.string "badge_key", null: false
     t.integer "challenge_id", null: false
@@ -383,9 +442,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_09_164000) do
   end
 
   create_table "user_challenge_enrollments", force: :cascade do |t|
+    t.text "awarded_freeze_milestones", default: "[]"
+    t.text "awarded_freeze_weeks", default: "[]"
     t.integer "challenge_id", null: false
     t.datetime "created_at", null: false
+    t.string "last_comeback_grace_week"
     t.string "role", default: "member", null: false
+    t.integer "streak_freezes_count", default: 1, null: false
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false
     t.index ["challenge_id"], name: "index_user_challenge_enrollments_on_challenge_id"
@@ -404,11 +467,14 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_09_164000) do
   end
 
   create_table "user_readings", force: :cascade do |t|
+    t.integer "active_readers_at_completion", default: 0, null: false
     t.date "completed_on"
     t.datetime "created_at", null: false
+    t.datetime "effects_processed_at"
     t.integer "reading_id", null: false
     t.datetime "updated_at", null: false
     t.integer "user_id", null: false
+    t.index ["effects_processed_at"], name: "index_user_readings_on_effects_processed_at"
     t.index ["reading_id"], name: "index_user_readings_on_reading_id"
     t.index ["user_id", "reading_id"], name: "index_user_readings_on_user_id_and_reading_id", unique: true
     t.index ["user_id"], name: "index_user_readings_on_user_id"
@@ -421,9 +487,20 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_09_164000) do
     t.boolean "daily_email", default: true
     t.integer "daily_email_hour", default: 6, null: false
     t.string "email"
+    t.string "equipped_badge_key"
+    t.integer "evening_reminder_hour", default: 20, null: false
+    t.boolean "group_reminder_email", default: false, null: false
+    t.boolean "group_reminder_push", default: true, null: false
+    t.date "last_group_reminder_sent_on"
+    t.date "last_streak_reminder_sent_on"
     t.string "password_digest"
     t.datetime "password_reset_sent_at"
     t.string "reset_digest"
+    t.integer "session_version", default: 0, null: false
+    t.boolean "smart_reminder_enabled", default: true, null: false
+    t.boolean "streak_reminder_email", default: false, null: false
+    t.boolean "streak_reminder_push", default: true, null: false
+    t.string "timezone"
     t.string "unsubscribe_digest"
     t.datetime "unsubscribe_sent_at"
     t.datetime "updated_at", null: false
@@ -489,6 +566,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_09_164000) do
   add_foreign_key "group_messages", "users"
   add_foreign_key "groups", "challenges"
   add_foreign_key "groups", "users", column: "creator_id"
+  add_foreign_key "notification_deliveries", "challenges"
+  add_foreign_key "notification_deliveries", "push_subscriptions", on_delete: :nullify
+  add_foreign_key "notification_deliveries", "users"
   add_foreign_key "push_subscriptions", "users"
   add_foreign_key "reading_presences", "readings"
   add_foreign_key "reading_presences", "users"
@@ -502,6 +582,10 @@ ActiveRecord::Schema[8.1].define(version: 2026_09_09_164000) do
   add_foreign_key "sprint_winners", "groups"
   add_foreign_key "sprint_winners", "sprints"
   add_foreign_key "sprints", "challenges"
+  add_foreign_key "sso_identities", "campus_connections"
+  add_foreign_key "sso_identities", "users"
+  add_foreign_key "streak_freezes", "challenges"
+  add_foreign_key "streak_freezes", "users"
   add_foreign_key "user_badges", "challenges"
   add_foreign_key "user_badges", "users"
   add_foreign_key "user_challenge_enrollments", "challenges"

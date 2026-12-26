@@ -1,0 +1,9 @@
+Hi <%= @user.username %>,
+
+<%= @checked_in_count %> of <%= @total_members %> members in <%= @group.name %> have already completed today's reading (<%= @reading_title %>).
+Check in before midnight to boost your group's On-Target and Completion stats!
+
+Read now: <%= reading_url %>
+
+Manage notification preferences: <%= edit_profile_email_preferences_url %>
+

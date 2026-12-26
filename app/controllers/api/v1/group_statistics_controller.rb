@@ -3,6 +3,7 @@ module Api
     class GroupStatisticsController < ApplicationController
       # Skip CSRF token verification for API endpoints
       # skip_before_action :verify_authenticity_token
+      before_action :require_login
       before_action :set_group
 
       def pie_data

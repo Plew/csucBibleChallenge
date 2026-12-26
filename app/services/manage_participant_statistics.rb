@@ -17,15 +17,16 @@ class ManageParticipantStatistics
       last_activity = completions.group(:user_id).maximum(:completed_on)
       activity_dates = completions.where(completed_on: (today - 14)..today)
         .distinct.pluck(:user_id, :completed_on).group_by(&:first)
-      on_target = OnScheduleStatistic.batch_percentages(@user_ids, challenge)
+      credits = ReadingCreditStatistics.new(challenge, @user_ids).by_user_id
 
       @user_ids.index_with do |id|
         read = completed.fetch(id, 0)
         dates = activity_dates.fetch(id, []).map(&:last)
         {
-          on_schedule_percentage: on_target.fetch(id, 0),
-          completion_percentage: scheduled_count.zero? ? 0 : (read.to_f / scheduled_count * 100).floor,
+          on_schedule_percentage: credits.fetch(id)[:on_schedule_percentage],
+          completion_percentage: credits.fetch(id)[:completion_percentage],
           completed_readings: read,
+          credited_readings: credits.fetch(id)[:completed],
           missing_readings: scheduled_count - read,
           caught_up: scheduled_count.positive? && read == scheduled_count,
           active: dates.any? { |date| date >= today - 6 },

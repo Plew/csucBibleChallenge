@@ -15,8 +15,7 @@ class ReadingPresenceRecord < ApplicationRecord
 
   # Record or update a heartbeat for a user on a reading
   def self.heartbeat(user_id, reading_id)
-    record = find_or_initialize_by(user_id: user_id, reading_id: reading_id)
-    record.update!(last_heartbeat_at: Time.current)
+    upsert({ user_id: user_id, reading_id: reading_id, last_heartbeat_at: Time.current }, unique_by: [ :user_id, :reading_id ])
   end
 
   # Remove a user's presence record

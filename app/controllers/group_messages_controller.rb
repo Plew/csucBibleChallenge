@@ -6,8 +6,8 @@ class GroupMessagesController < ApplicationController
   def index
     @messages = @group.group_messages
                       .includes(user: [ :avatar_attachment, :avatar_blob ])
-                      .order(:created_at)
-                      .limit(50)
+                      .order(created_at: :desc, id: :desc)
+                      .limit(50).to_a.reverse
 
     render turbo_stream: turbo_stream.replace("chat-messages", partial: "group_messages/messages", locals: { messages: @messages, current_user: current_user })
   end
@@ -18,8 +18,8 @@ class GroupMessagesController < ApplicationController
     if @message.save
       @messages = @group.group_messages
                         .includes(user: [ :avatar_attachment, :avatar_blob ])
-                        .order(:created_at)
-                        .limit(50)
+                        .order(created_at: :desc, id: :desc)
+                        .limit(50).to_a.reverse
 
       render turbo_stream: [
         turbo_stream.replace("chat-messages", partial: "group_messages/messages", locals: { messages: @messages, current_user: current_user }),
