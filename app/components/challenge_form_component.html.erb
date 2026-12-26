@@ -137,6 +137,16 @@
           </div>
 
           <div class="form-control mt-2">
+            <label class="label cursor-pointer justify-start gap-3">
+              <%= form.check_box :streak_freezes_enabled, class: "toggle toggle-info", aria: { describedby: "streak-freezes-help" } %>
+              <span class="label-text">Enable Streak Freezes</span>
+            </label>
+            <p id="streak-freezes-help" class="text-xs text-base-content/60 px-1">
+              Allow readers to earn freezes that protect their streak and completion stats when they miss a day. Off by default. You can adjust freeze rules later in challenge settings.
+            </p>
+          </div>
+
+          <div class="form-control mt-2">
             <label class="label cursor-pointer justify-start gap-2">
               <%= form.check_box :hidden, class: "checkbox" %>
               <span class="label-text"><%= t("challenge_form.hide_challenge") %></span>

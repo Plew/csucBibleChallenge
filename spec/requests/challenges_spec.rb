@@ -61,6 +61,13 @@ RSpec.describe "Challenges", type: :request do
       expect(response.body).to include("Psalms")
       expect(response.body).to include("Matthew")
     end
+
+    it "offers streak freezes unchecked by default" do
+      get new_challenge_path
+      toggle = Nokogiri::HTML(response.body).at_css('input[type="checkbox"][name="challenge[streak_freezes_enabled]"]')
+      expect(toggle).to be_present
+      expect(toggle["checked"]).to be_nil
+    end
   end
 
   describe "POST /challenges with Old Testament books" do
@@ -68,6 +75,22 @@ RSpec.describe "Challenges", type: :request do
 
     before do
       post user_session_path, params: { session: { email: user.email, password: "password123" } }
+    end
+
+    [ nil, "0", "1" ].each do |freeze_setting|
+      it "#{freeze_setting == '1' ? 'enables' : 'disables'} freezes when the creation setting is #{freeze_setting.inspect}" do
+        attributes = { name: "Freeze choice", start_date: Date.current.to_s, timezone: "UTC" }
+        attributes[:streak_freezes_enabled] = freeze_setting unless freeze_setting.nil?
+
+        expect {
+          post challenges_path, params: { challenge: attributes, selected_books: [ "57" ] }
+        }.to change(Challenge, :count).by(1)
+
+        challenge = Challenge.order(:id).last
+        expect(challenge.streak_freezes_enabled?).to eq(freeze_setting == "1")
+        expected_freezes = freeze_setting == "1" ? challenge.initial_streak_freezes : 0
+        expect(challenge.user_challenge_enrollments.find_by!(user: user).streak_freezes_count).to eq(expected_freezes)
+      end
     end
 
     it "creates readings for selected Old Testament books" do

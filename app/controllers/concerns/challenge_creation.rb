@@ -119,7 +119,7 @@ module ChallengeCreation
   def challenge_params
     permitted = params.require(:challenge).permit(
       :title, :name, :description, :start_date, :timezone, :hidden, :message_of_the_day,
-      :chapters_per_day, reading_days: [], skip_days_of_week: [], skip_dates: []
+      :chapters_per_day, :streak_freezes_enabled, reading_days: [], skip_days_of_week: [], skip_dates: []
     )
 
     if params[:challenge][:reading_days].present?
